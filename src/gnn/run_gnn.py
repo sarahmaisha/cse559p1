@@ -7,6 +7,7 @@ import time
 import math
 from sklearn.model_selection import KFold
 from sklearn.metrics import mean_squared_error
+from scipy.stats import spearmanr
 
 
 from graph import load_gene_order, load_edges, build_edge_index
@@ -16,8 +17,8 @@ from train import fit, predict
 from metrics import all_metrics
 from checkpoint import save_checkpoint
 
-DATA = Path("curated_data")
-RUN_NAME = "gnn_real_v3_teamfolds"
+DATA = Path("data/real_v3/curated_data")
+RUN_NAME = "gnn_real_v3_nested"
 MODEL_DIR = Path("results/models") / RUN_NAME
 SEED = 0
 EDGE_SCALE = 1000.0
@@ -25,24 +26,25 @@ EDGE_SCALE = 1000.0
 
 # Hyperparameters to tune during nested cross-validation
 param_grid = [
-    ({"emb": 8,  "hidden": 8,  "dropout": 0.2, "edge_weight_threshold": 0.75}, {"lr": 1e-3, "weight_decay": 1e-4, "patience": 10}),
-    ({"emb": 8,  "hidden": 16, "dropout": 0.3, "edge_weight_threshold": 0.75}, {"lr": 1e-3, "weight_decay": 1e-4, "patience": 10}),
-    ({"emb": 12, "hidden": 16, "dropout": 0.4, "edge_weight_threshold": 0.75}, {"lr": 1e-3, "weight_decay": 1e-4, "patience": 10}),
-    ({"emb": 16, "hidden": 16, "dropout": 0.3, "edge_weight_threshold": 0.75}, {"lr": 1e-3, "weight_decay": 1e-4, "patience": 10}),
-    ({"emb": 16, "hidden": 32, "dropout": 0.4, "edge_weight_threshold": 0.75}, {"lr": 1e-3, "weight_decay": 1e-4, "patience": 10}),
-    ({"emb": 8,  "hidden": 16, "dropout": 0.3, "edge_weight_threshold": 0.75}, {"lr": 5e-4, "weight_decay": 1e-4, "patience": 10}),
-    ({"emb": 8,  "hidden": 16, "dropout": 0.3, "edge_weight_threshold": 0.75}, {"lr": 5e-3, "weight_decay": 1e-4, "patience": 10}),
-    ({"emb": 8,  "hidden": 16, "dropout": 0.3, "edge_weight_threshold": 0.75}, {"lr": 1e-3, "weight_decay": 1e-3, "patience": 10}),
-    ({"emb": 8,  "hidden": 16, "dropout": 0.3, "edge_weight_threshold": 0.75}, {"lr": 1e-3, "weight_decay": 1e-5, "patience": 10}),
-    
-    ({"emb": 8,  "hidden": 8,  "dropout": 0.2, "edge_weight_threshold": 0.0}, {"lr": 1e-3, "weight_decay": 1e-4, "patience": 10}),
-    ({"emb": 8,  "hidden": 16, "dropout": 0.3, "edge_weight_threshold": 0.1}, {"lr": 1e-3, "weight_decay": 1e-4, "patience": 10}),
-    ({"emb": 12, "hidden": 16, "dropout": 0.4, "edge_weight_threshold": 0.3}, {"lr": 1e-3, "weight_decay": 1e-4, "patience": 10}),
-    ({"emb": 16, "hidden": 16, "dropout": 0.3, "edge_weight_threshold": 0.5}, {"lr": 1e-3, "weight_decay": 1e-4, "patience": 10}),
-    ({"emb": 16, "hidden": 32, "dropout": 0.4, "edge_weight_threshold": 0.7}, {"lr": 1e-3, "weight_decay": 1e-4, "patience": 10}),
-    ({"emb": 8,  "hidden": 16, "dropout": 0.3, "edge_weight_threshold": 0.9}, {"lr": 5e-4, "weight_decay": 1e-4, "patience": 10}),
+    ({"emb": 8,  "hidden": 8,  "dropout": 0.2, "edge_weight_threshold": 0.75, "skip": True},  {"lr": 1e-3, "weight_decay": 1e-4, "patience": 10}),
+    ({"emb": 8,  "hidden": 16, "dropout": 0.3, "edge_weight_threshold": 0.75, "skip": True},  {"lr": 1e-3, "weight_decay": 1e-4, "patience": 10}),
+    ({"emb": 8,  "hidden": 16, "dropout": 0.3, "edge_weight_threshold": 0.75, "skip": False}, {"lr": 1e-3, "weight_decay": 1e-4, "patience": 10}),   # NEW: same as row above, without skip
+    ({"emb": 12, "hidden": 16, "dropout": 0.4, "edge_weight_threshold": 0.75, "skip": True},  {"lr": 1e-3, "weight_decay": 1e-4, "patience": 10}),
+    ({"emb": 16, "hidden": 16, "dropout": 0.3, "edge_weight_threshold": 0.75, "skip": True},  {"lr": 1e-3, "weight_decay": 1e-4, "patience": 10}),
+    ({"emb": 16, "hidden": 32, "dropout": 0.4, "edge_weight_threshold": 0.75, "skip": True},  {"lr": 1e-3, "weight_decay": 1e-4, "patience": 10}),
+    ({"emb": 8,  "hidden": 16, "dropout": 0.3, "edge_weight_threshold": 0.75, "skip": True},  {"lr": 5e-4, "weight_decay": 1e-4, "patience": 10}),
+    ({"emb": 8,  "hidden": 16, "dropout": 0.3, "edge_weight_threshold": 0.75, "skip": True},  {"lr": 5e-3, "weight_decay": 1e-4, "patience": 10}),
+    ({"emb": 8,  "hidden": 16, "dropout": 0.3, "edge_weight_threshold": 0.75, "skip": True},  {"lr": 1e-3, "weight_decay": 1e-3, "patience": 10}),
+    ({"emb": 8,  "hidden": 16, "dropout": 0.3, "edge_weight_threshold": 0.75, "skip": True},  {"lr": 1e-3, "weight_decay": 1e-5, "patience": 10}),
+
+    ({"emb": 8,  "hidden": 8,  "dropout": 0.2, "edge_weight_threshold": 0.0, "skip": True},  {"lr": 1e-3, "weight_decay": 1e-4, "patience": 10}),
+    ({"emb": 8,  "hidden": 16, "dropout": 0.3, "edge_weight_threshold": 0.1, "skip": True},  {"lr": 1e-3, "weight_decay": 1e-4, "patience": 10}),
+    ({"emb": 12, "hidden": 16, "dropout": 0.4, "edge_weight_threshold": 0.3, "skip": True},  {"lr": 1e-3, "weight_decay": 1e-4, "patience": 10}),
+    ({"emb": 16, "hidden": 16, "dropout": 0.3, "edge_weight_threshold": 0.5, "skip": True},  {"lr": 1e-3, "weight_decay": 1e-4, "patience": 10}),
+    ({"emb": 16, "hidden": 32, "dropout": 0.4, "edge_weight_threshold": 0.7, "skip": True},  {"lr": 1e-3, "weight_decay": 1e-4, "patience": 10}),
+    ({"emb": 8,  "hidden": 16, "dropout": 0.3, "edge_weight_threshold": 0.9, "skip": True},  {"lr": 5e-4, "weight_decay": 1e-4, "patience": 10}),
 ]
-            
+
 OUT = Path("results/predictions")
 FOLDS_FILE = "fold_assignments_team.csv"
 
@@ -72,48 +74,53 @@ def main():
             best_model_params = None
             best_fit_params = None
             best_epochs_for_params = None
-            
+
             for model_params, fit_params in param_grid:
                 # Prepare inner-folds
                 print(f"Testing model config: {model_params} and learning config: {fit_params}")
                 inner_results = []
                 best_epochs = []
                 inner_cv = KFold(n_splits=5,shuffle=True,random_state=SEED)
-                
+
                 for inner_train_idx, inner_val_idx in inner_cv.split(X_outer_tr):
                     X_tr = X_outer_tr[inner_train_idx]
                     X_val = X_outer_tr[inner_val_idx]
-                    
+
                     y_tr = y_outer_tr[inner_train_idx]
                     y_val = y_outer_tr[inner_val_idx]
-                    
+
                     # Need to standardize for the inner split
                     X_tr, X_val, mu, sd = standardize(X_tr, X_val)
-                
+
+                    # add seed for model
+                    torch.manual_seed(SEED)
                     model = GeneGCN(edge_index, edge_weight, n_genes=len(genes), **model_params)
                     model, history = fit(model, X_tr, y_tr, X_val, y_val, **fit_params)
                     best_epochs.append(history[-1]["best_epoch"])
-                    
+
                     y_pred = predict(model, X_val)
-                    score = mean_squared_error(y_val, y_pred)
+                    # select configs by ranking quality (Spearman), the main reported metric; negate so lower = better
+                    rho = spearmanr(y_val, y_pred).statistic
+                    score = -rho if not np.isnan(rho) else 0.0
                     inner_results.append(score)
-                
+
                 # Take the average score of these params across all 5 inner folds
                 mean_score = np.mean(inner_results)
-                
+
                 # Score is loss, so a better score is lower
                 if mean_score < best_score:
                     best_score = mean_score
                     best_model_params = model_params.copy()
                     best_fit_params = fit_params.copy()
                     best_epochs_for_params = best_epochs.copy()
-            
+
             X_train, X_test, mu, sd = standardize(X_outer_tr, X_te)
+            print(f"{drug} fold {fold}: chose {best_model_params} {best_fit_params} (inner MSE {best_score:.3f})")
             # Train a fresh model using all outer training samples with best params
             model = GeneGCN(edge_index, edge_weight, n_genes=len(genes), **best_model_params)
             # Use the median of the best epochs from best hyperparameters
-            median_epochs = int(np.median(best_epochs_for_params))
-            
+            median_epochs = int(np.median(best_epochs_for_params)) + 1
+
             model, _ = fit(model, X_train, y_outer_tr, X_val=None, y_val=None, max_epochs=median_epochs,**best_fit_params)
 
             # Evaluate on outer test samples
@@ -121,7 +128,7 @@ def main():
 
             # save model configuration
             MODEL_DIR.mkdir(parents=True, exist_ok=True)
-            save_checkpoint(MODEL_DIR / f"{drug}_fold{fold}.pt", model, best_model_params, 
+            save_checkpoint(MODEL_DIR / f"{drug}_fold{fold}.pt", model, best_model_params,
                             best_fit_params, genes, mu, sd, drug, fold, SEED)
 
             test_lines = df.loc[df["fold"] == fold, "cell_line"].to_numpy()

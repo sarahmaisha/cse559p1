@@ -34,11 +34,11 @@ def write_curated_interaction_list():
             interaction_list = json.load(file)
             simplified_interaction_list = []
             for interaction in interaction_list:
-                score = interaction[2]["combined_score"]
+                score = interaction[2]
                 if score > INTERACTION_CUTOFF * 1000:
                     renormalized_score = score #round((score - INTERACTION_CUTOFF) / (1.0 - INTERACTION_CUTOFF),3)
                     simplified_interaction_list.append((interaction[0],interaction[1], renormalized_score))
-        
+
     with open(path_to_curated_data / "curated_interaction_edges.json", "w") as file:
         json.dump(simplified_interaction_list, file, indent=4)
 
@@ -66,31 +66,31 @@ def make_gene_protein_networks():
                 normalized_gene_scores.append((gene, {"tpm_norm" : round(norm_tpm,3)}))
 
             write_gene_protein_network(sanger_id, normalized_gene_scores)
-             
-# Builds an interaction list of genes by taking isoform protein interactions an mapping it to 
+
+# Builds an interaction list of genes by taking isoform protein interactions an mapping it to
 # genes from the curated gene panel.
 def build_interaction_list():
     cell_lines = pd.read_csv(path_to_curated_data / "CellLinesLandmarkGenes.csv")
     protein_interactions = pd.read_csv(path_to_curated_data / "preferred.name.interactions.txt", sep=r"\s+")
     interaction_dict = dict(zip(zip(protein_interactions["protein1"], protein_interactions["protein2"]),protein_interactions["combined_score"]))
-        
+
     gene_names = cell_lines.columns.to_list()[1:]
     interaction_list = []
-    
+
     for gene1, gene2 in list(combinations(gene_names,2)):
         n1 = gene1.strip().split()[0]
         n2 = gene2.strip().split()[0]
-        
+
         if (n1, n2) in interaction_dict or (n1, n2) in interaction_dict:
             interaction_score = interaction_dict[(n1,n2)]
             interaction_list.append((gene1, gene2, interaction_score))
-        
+
     with open(path_to_curated_data / "interaction_edges.json", "w") as file:
         json.dump(interaction_list, file, indent=4)
-            
-# Replaces protein IDs in interaction dataset with preferred names, which maps to gene panel.  
+
+# Replaces protein IDs in interaction dataset with preferred names, which maps to gene panel.
 def interaction_scores_preferred_names():
-    
+
     protein_info = pd.read_csv(path_to_raw_data / "9606.protein.info.v12.0.txt",sep="\t")
 
     protein_interactions = pd.read_csv(path_to_raw_data / "9606.protein.links.v12.5.txt",sep=r"\s+")

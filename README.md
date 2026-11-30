@@ -21,7 +21,11 @@ Then in `src/gnn/run_gnn.py` set `DATA = Path("data/fake")`, `FOLDS_FILE = "fold
 
 ```
 data/real_v2/curated_data/
-data/real_v2/fold_assignments.csv
+  CellLinesLandmarkGenes.csv
+  interaction_edges.json
+  responses.csv
+  fold_assignments.csv
+  drug_list.csv
 ```
 Extract with: `mkdir -p data/real_v2 && tar -xf curated_data_v2.tar -C data/real_v2`
 

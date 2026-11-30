@@ -20,7 +20,7 @@ def load_checkpoint(path):
     ckpt = torch.load(path, weights_only=True)
     sd_ = ckpt["state_dict"]
     model = GeneGCN(sd_["edge_index"], sd_["edge_weight"],
-                    n_genes=len(ckpt["genes"]), **ckpt["config"])
+    n_genes=len(ckpt["genes"]), **ckpt["model_params"])
     fit_params = ckpt["fit_params"]
     model.load_state_dict(sd_)
     model.eval()
@@ -33,7 +33,7 @@ if __name__ == "__main__":
     expr, responses, folds = load_tables("data/fake")
     (_, _, _, _, X_te, _), mu, sd = prepare_fold("drugB", 0, expr, responses, folds)
     model, _, ckpt = load_checkpoint("results/models/gnn/drugB_fold0.pt")
-    print("drug/fold:", ckpt["drug"], ckpt["fold"], " config:", ckpt["config"])
+    print("drug/fold:", ckpt["drug"], ckpt["fold"], " config:", ckpt["model_params"])
     print("mu matches:", np.allclose(ckpt["mu"].numpy(), mu))
     print("first 3 predictions:", predict(model, X_te)[:3])
 
