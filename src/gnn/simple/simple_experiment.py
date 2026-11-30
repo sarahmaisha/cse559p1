@@ -11,22 +11,29 @@ from data import load_tables, get_drug_rows, prepare_fold, standardize
 from model import GeneGCN
 from train import fit, predict
 
+import os
 DATA = Path("data/real_v3/curated_data")
 FOLDS_FILE = "fold_assignments_team.csv"
-OUT = Path("results/simple")
 EDGE_SCALE = 1000.0
 SEEDS = [0]                                   # add 1, 2 to measure run-to-run noise
 GCN_KW = dict(emb=8, hidden=16, dropout=0.3, skip=True)          # one fixed setting (as in v3)
 FIT_KW = dict(lr=1e-3, weight_decay=1e-4, max_epochs=200, patience=10)
 GCN_MODELS = {"gcn_no_edges": 2.0, "gcn_string": 0.75}           # edge cutoff; 2.0 removes every edge
 CUTOFF_SWEEP = []                             # optional, e.g. [0.15, 0.3, 0.5, 0.7, 0.9]
-MIN_CELL_LINES = None                         # None = the 6 drugs in drug_list.csv; 300 = every drug with >= 300 cell lines
+OUT = Path(os.environ.get("OUT", "results/simple"))
+MIN_CELL_LINES = int(os.environ["MIN_CELL_LINES"]) if os.environ.get("MIN_CELL_LINES") else None  # None = drug_list.csv
+MAX_DRUGS = int(os.environ["MAX_DRUGS"]) if os.environ.get("MAX_DRUGS") else None                # small test runs
+CHUNK = int(os.environ.get("SLURM_ARRAY_TASK_ID", 0))     # which slice of drugs this job runs
+N_CHUNKS = int(os.environ.get("N_CHUNKS", 1))             # how many jobs the drugs are split across
 
 def pick_drugs(responses):
     if MIN_CELL_LINES is None:
-        return pd.read_csv(DATA / "drug_list.csv")["drug"].tolist()
-    n = responses.groupby("drug").size()
-    return sorted(n[n >= MIN_CELL_LINES].index)
+        drugs = pd.read_csv(DATA / "drug_list.csv")["drug"].tolist()
+    else:
+        n = responses.groupby("drug").size()
+        drugs = sorted(n[n >= MIN_CELL_LINES].index)
+    drugs = drugs[CHUNK::N_CHUNKS]          # job k gets drugs k, k+N, k+2N, ...
+    return drugs[:MAX_DRUGS] if MAX_DRUGS else drugs
 
 def inner_split(X, y, seed, val_frac=0.2):
     """Random 20% of the training cell lines for early stopping (never the test fold)."""
@@ -72,9 +79,11 @@ def main():
 
     preds = pd.concat(parts, ignore_index=True)
     OUT.mkdir(parents=True, exist_ok=True)
-    preds.to_csv(OUT / "predictions.csv", index=False)
+    preds.to_csv(OUT / f"predictions_chunk{CHUNK}.csv", index=False)
+    if N_CHUNKS == 1:
+        summarize(preds)
 
-    # Spearman per model x drug x fold (averaged over seeds), then the summary table
+def summarize(preds):
     per_fold = (preds.groupby(["model", "seed", "drug", "fold"])
                      .apply(lambda g: spearmanr(g.y_true, g.y_pred).statistic).rename("spearman")
                      .reset_index().groupby(["model", "drug", "fold"]).spearman.mean().reset_index())
@@ -82,12 +91,18 @@ def main():
     table = per_fold.pivot_table(index="drug", columns="model", values="spearman", aggfunc="mean")
     table.round(3).to_csv(OUT / "spearman_by_drug.csv")
     print(table.round(3))
-
-    # the key comparison: does adding the network help? (paired by drug)
     diff = table["gcn_string"] - table["gcn_no_edges"]
     print(f"\nGCN with STRING minus without edges: mean {diff.mean():+.3f}, better on {(diff > 0).sum()} of {len(diff)} drugs")
     if len(diff) >= 10:
         print("Wilcoxon signed-rank p =", round(wilcoxon(diff).pvalue, 4))
 
 if __name__ == "__main__":
-    main()
+    import sys
+    if len(sys.argv) > 1 and sys.argv[1] == "summarize":      # combine all chunk files, then summarize
+        files = sorted(OUT.glob("predictions_chunk*.csv"))
+        preds = pd.concat([pd.read_csv(f) for f in files], ignore_index=True)
+        preds.to_csv(OUT / "predictions.csv", index=False)
+        print(f"merged {len(files)} chunk files, {preds.drug.nunique()} drugs")
+        summarize(preds)
+    else:
+        main()
