@@ -4,7 +4,9 @@ import numpy as np
 
 path_to_raw_data = Path("raw_datasets")
 path_to_curated_data = Path("curated_data")
-path_to_drug_responses = Path("curated_data/drug_responses")
+path_to_cell_lines = path_to_curated_data / "cell_lines"
+path_to_drug_targets = path_to_curated_data / "drug_targets"
+path_to_drug_responses = path_to_curated_data / "drug_responses"
 
 # Gets a curated gene panel for each cell line, which includes landmark genes and drug targets.
 def mapCellLinesToTargetGenes():
@@ -50,44 +52,45 @@ def mapCellLinesToTargetGenes():
 
     cell_line_df = cell_line_df.drop(columns=drop_cols)
     print(f"Result is dataframe with {cell_line_df.shape[0]} items and {cell_line_df.shape[1]} genes")
-    cell_line_df.to_csv(path_to_curated_data / "CellLinesLandmarkGenes.csv", index=False)
+    cell_line_df.to_csv(path_to_cell_lines / "CellLinesLandmarkGenes.csv", index=False)
 
 # Maps the gene panel of a cell line to a drug and the respective lnc50 concentration
 # of that drug needed to kill the cell.
 def mapCellLineTolnc50():
 
     response_df = pd.read_excel(path_to_raw_data / "GDSC2_fitted_dose_response_mapped_targets_27Oct23.xlsx")
-    cell_line_df = pd.read_csv(path_to_curated_data / "CellLinesLandmarkGenes.csv")
+    cell_line_df = pd.read_csv(path_to_cell_lines / "CellLinesLandmarkGenes.csv")
     model_df = pd.read_csv(path_to_raw_data / "model.csv")
 
     response_model_merge = pd.merge(response_df, model_df, left_on="SANGER_MODEL_ID", right_on="SangerModelID").drop(columns=["SangerModelID"])
     response_cell_line_merge = pd.merge(cell_line_df,response_model_merge, left_on=cell_line_df.columns[0], right_on="ModelID")
 
     response_cell_line_merge = response_cell_line_merge[['SANGER_MODEL_ID', 'DRUG_NAME', 'DRUG_ID', 'LN_IC50', 'ModelID', 'MAPPED_TARGET']]
-    
+
     for id in response_cell_line_merge['DRUG_ID'].unique():
         drug_specific_responses = response_cell_line_merge[response_cell_line_merge['DRUG_ID'] == id]
         drug_specific_responses.to_csv(path_to_drug_responses / f"{id}.csv", index=False)
 
     response_cell_line_merge = response_cell_line_merge.sort_values(by="DRUG_ID")
-    response_cell_line_merge.to_csv(path_to_curated_data / "ResponseCellLineMerge.csv", index=False)
+    response_cell_line_merge.to_csv(path_to_drug_responses / "ResponseCellLineMerge.csv", index=False)
 
 def mapCellLineToPutativeTarget():
-    """ 
+    """
     Uses ResponseCellLineMerge.csv, keeping only rows where the putative target of the drug is not empty
     """
-    response_cell_line_merge = pd.read_csv(path_to_curated_data / "ResponseCellLineMerge.csv")
-    
+    response_cell_line_merge = pd.read_csv(path_to_drug_responses / "ResponseCellLineMerge.csv")
+
     original_length = response_cell_line_merge.shape[0]
     target_cell_line_merge = response_cell_line_merge[response_cell_line_merge["MAPPED_TARGET"].notna()]
     final_length = target_cell_line_merge.shape[0]
     print(f"Kept {final_length} out of {original_length} rows")
-    
-    target_cell_line_merge = target_cell_line_merge.sort_values(by="DRUG_ID")
-    target_cell_line_merge.to_csv(path_to_curated_data / "TargetCellLineMerge.csv", index=False)
 
-    
+    target_cell_line_merge = target_cell_line_merge.sort_values(by="DRUG_ID")
+    target_cell_line_merge.to_csv(path_to_drug_targets / "TargetCellLineMerge.csv", index=False)
+
+
 
 if __name__ == "__main__":
+    mapCellLinesToTargetGenes()
     mapCellLineTolnc50()
     mapCellLineToPutativeTarget()
