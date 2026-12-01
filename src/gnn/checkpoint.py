@@ -2,10 +2,11 @@ import torch
 from model import GeneGCN
 
 # Save configuration of model
-def save_checkpoint(path, model, model_params, fit_params, genes, mu, sd, drug, fold, seed):
+# model_config = GeneGCN constructor settings (emb, hidden, ...), not the learned weights (those are in state_dict)
+def save_checkpoint(path, model, model_config, fit_params, genes, mu, sd, drug, fold, seed):
     torch.save({
         "state_dict": model.state_dict(),
-        "model_params": model_params,
+        "model_config": model_config,
         "fit_params": fit_params,
         "genes": genes,
         "mu": torch.tensor(mu, dtype=torch.float32),
@@ -15,13 +16,23 @@ def save_checkpoint(path, model, model_params, fit_params, genes, mu, sd, drug, 
         "seed": seed,
     }, path)
 
+# Older checkpoints stored the constructor settings under "config" or "model_params"
+def get_model_config(ckpt):
+    for key in ("model_config", "model_params", "config"):
+        if key in ckpt:
+            return ckpt[key]
+    raise KeyError("checkpoint has no model_config")
+
 # Rebuild the model from loaded configuration (checkpoint)
 def load_checkpoint(path):
     ckpt = torch.load(path, weights_only=True)
     sd_ = ckpt["state_dict"]
+    config = dict(get_model_config(ckpt))
+    # checkpoints saved before edge_weight_threshold existed: keep every saved edge, don't re-filter at the default
+    config.setdefault("edge_weight_threshold", 0.0)
     model = GeneGCN(sd_["edge_index"], sd_["edge_weight"],
-    n_genes=len(ckpt["genes"]), **ckpt["model_params"])
-    fit_params = ckpt["fit_params"]
+                    n_genes=len(ckpt["genes"]), **config)
+    fit_params = ckpt.get("fit_params")
     model.load_state_dict(sd_)
     model.eval()
     return model, fit_params, ckpt
@@ -33,7 +44,6 @@ if __name__ == "__main__":
     expr, responses, folds = load_tables("data/fake")
     (_, _, _, _, X_te, _), mu, sd = prepare_fold("drugB", 0, expr, responses, folds)
     model, _, ckpt = load_checkpoint("results/models/gnn/drugB_fold0.pt")
-    print("drug/fold:", ckpt["drug"], ckpt["fold"], " config:", ckpt["model_params"])
+    print("drug/fold:", ckpt["drug"], ckpt["fold"], " config:", get_model_config(ckpt))
     print("mu matches:", np.allclose(ckpt["mu"].numpy(), mu))
     print("first 3 predictions:", predict(model, X_te)[:3])
-

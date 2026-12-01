@@ -7,7 +7,6 @@ import time
 import math
 from sklearn.model_selection import KFold
 from sklearn.metrics import mean_squared_error
-from scipy.stats import spearmanr
 
 
 from graph import load_gene_order, load_edges, build_edge_index
@@ -71,13 +70,13 @@ def main():
             X_outer_tr, y_outer_tr, X_te, y_te = prepare_fold(drug, fold, expr, responses, folds)
 
             best_score = math.inf
-            best_model_params = None
+            best_model_config = None
             best_fit_params = None
             best_epochs_for_params = None
 
-            for model_params, fit_params in param_grid:
+            for model_config, fit_params in param_grid:
                 # Prepare inner-folds
-                print(f"Testing model config: {model_params} and learning config: {fit_params}")
+                print(f"Testing model config: {model_config} and learning config: {fit_params}")
                 inner_results = []
                 best_epochs = []
                 inner_cv = KFold(n_splits=5,shuffle=True,random_state=SEED)
@@ -94,14 +93,12 @@ def main():
 
                     # add seed for model
                     torch.manual_seed(SEED)
-                    model = GeneGCN(edge_index, edge_weight, n_genes=len(genes), **model_params)
+                    model = GeneGCN(edge_index, edge_weight, n_genes=len(genes), **model_config)
                     model, history = fit(model, X_tr, y_tr, X_val, y_val, **fit_params)
                     best_epochs.append(history[-1]["best_epoch"])
 
                     y_pred = predict(model, X_val)
-                    # select configs by ranking quality (Spearman), the main reported metric; negate so lower = better
-                    rho = spearmanr(y_val, y_pred).statistic
-                    score = -rho if not np.isnan(rho) else 0.0
+                    score = mean_squared_error(y_val, y_pred)
                     inner_results.append(score)
 
                 # Take the average score of these params across all 5 inner folds
@@ -110,14 +107,14 @@ def main():
                 # Score is loss, so a better score is lower
                 if mean_score < best_score:
                     best_score = mean_score
-                    best_model_params = model_params.copy()
+                    best_model_config = model_config.copy()
                     best_fit_params = fit_params.copy()
                     best_epochs_for_params = best_epochs.copy()
 
             X_train, X_test, mu, sd = standardize(X_outer_tr, X_te)
-            print(f"{drug} fold {fold}: chose {best_model_params} {best_fit_params} (inner MSE {best_score:.3f})")
+            print(f"{drug} fold {fold}: chose {best_model_config} {best_fit_params} (inner MSE {best_score:.3f})")
             # Train a fresh model using all outer training samples with best params
-            model = GeneGCN(edge_index, edge_weight, n_genes=len(genes), **best_model_params)
+            model = GeneGCN(edge_index, edge_weight, n_genes=len(genes), **best_model_config)
             # Use the median of the best epochs from best hyperparameters
             median_epochs = int(np.median(best_epochs_for_params)) + 1
 
@@ -128,7 +125,7 @@ def main():
 
             # save model configuration
             MODEL_DIR.mkdir(parents=True, exist_ok=True)
-            save_checkpoint(MODEL_DIR / f"{drug}_fold{fold}.pt", model, best_model_params,
+            save_checkpoint(MODEL_DIR / f"{drug}_fold{fold}.pt", model, best_model_config,
                             best_fit_params, genes, mu, sd, drug, fold, SEED)
 
             test_lines = df.loc[df["fold"] == fold, "cell_line"].to_numpy()
