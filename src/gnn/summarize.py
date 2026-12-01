@@ -14,7 +14,7 @@ def per_fold(preds):
 
 # Mean and sd of each metric across folds, one row per drug.
 def per_drug(fold_table):
-    return fold_table.groupby("drug")[["spearman", "rmse", "r2"]].agg(["mean", "std"])
+    return fold_table.groupby("drug")[["rmse", "r2", "spearman"]].agg(["mean", "std"])
 
 # Metrics computed on all of a drug's out-of-fold predictions at once
 def pooled(preds):
@@ -29,7 +29,7 @@ def main():
 
     folds_tbl = per_fold(preds)
     drug_tbl = per_drug(folds_tbl)
-    drug_tbl.columns = [f"{metric}_{stat}" for metric, stat in drug_tbl.columns]   # ("spearman","mean") → "spearman_mean"
+    drug_tbl.columns = [f"{metric}_{stat}" for metric, stat in drug_tbl.columns]   # ("rmse","mean") → "rmse_mean"
     pooled_tbl = pooled(preds)
 
     print(f"=== {path.name}: mean ± sd across folds ===")

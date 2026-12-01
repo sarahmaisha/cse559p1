@@ -21,7 +21,11 @@ Then in `src/gnn/run_gnn.py` set `DATA = Path("data/fake")`, `FOLDS_FILE = "fold
 
 ```
 data/real_v2/curated_data/
-data/real_v2/fold_assignments.csv
+  CellLinesLandmarkGenes.csv
+  interaction_edges.json
+  responses.csv
+  fold_assignments.csv
+  drug_list.csv
 ```
 Extract with: `mkdir -p data/real_v2 && tar -xf curated_data_v2.tar -C data/real_v2`
 
@@ -49,10 +53,10 @@ uv run python src/gnn/summarize.py results/predictions/<RUN_NAME>.csv
 ### Outputs
 ```
 results/predictions/<RUN_NAME>.csv       out-of-fold test predictions: drug, cell_line, fold, y_true, y_pred
-results/metrics/<RUN_NAME>_by_drug.csv   mean ± sd across folds (Spearman, RMSE, R²)
+results/metrics/<RUN_NAME>_by_drug.csv   mean ± sd across folds (RMSE, R², Spearman)
 results/metrics/<RUN_NAME>_pooled.csv    metrics on all out-of-fold predictions per drug
 results/metrics/<RUN_NAME>_folds.csv     one row per drug × fold
-results/models/<RUN_NAME>/<drug>_fold<k>.pt   trained models (weights, config, gene order, standardization mu/sd)
+results/models/<RUN_NAME>/<drug>_fold<k>.pt   trained models (weights, model_config, fit_params, gene order, standardization mu/sd)
 ```
 
 ## Using `summarize.py` for other models
