@@ -1,0 +1,48 @@
+import numpy as np
+import shap
+import torch
+
+from gnn.model import GeneGCN
+
+class GNNShapExplainer:
+    """
+    Class for predicting gene importance. Uses a wrapped version of GeneGCN to obtain
+    predictions from perturbed
+    """
+
+    def __init__(self, gnn: GeneGCN, X_train: torch.Tensor, clusters: int):
+        """"""
+        self.gnn = gnn
+        # Background will be np array and accepts np array
+        background = shap.kmeans(X_train.detach().cpu().numpy(), clusters)
+        self.explainer = shap.KernelExplainer(self.predict_output, background)
+
+
+    def predict_output(self, gene_values: np.array):
+        """
+        Wrapper function for Kernel Explainer to generate an output given np array
+        of gene values
+        """
+
+        # gene_values has shape n_samples x num_gene_features
+
+        self.gnn.eval()
+        with torch.no_grad():
+            gene_tensor = torch.tensor(gene_values, dtype=torch.float32)
+            out = self.gnn(gene_tensor).squeeze(-1)
+
+        # Must return a numpy array
+        return out.cpu().numpy()
+
+    def get_shap_values(self, X_test: torch.Tensor):
+        """
+        predicts SHAP values for a given input. Returns a np matrix S with
+        size (len(x_text), len(feautures)) where S_i,j is the estimated effect
+        that gene j of sample i had on the predicted value.
+        """
+        X_test_np = X_test.detach().cpu().numpy()
+        shap_values = self.explainer.shap_values(X_test_np)
+        return shap_values
+
+
+
