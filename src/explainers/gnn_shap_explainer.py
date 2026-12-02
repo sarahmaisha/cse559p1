@@ -6,8 +6,8 @@ from gnn.model import GeneGCN
 
 class GNNShapExplainer:
     """
-    Class for predicting gene importance. Uses a wrapped version of GeneGCN to obtain
-    predictions from perturbed
+    Class for predicting gene importance. Uses a wrapped version of GeneGCN to get predictions
+    and estimate gene importance in predicting ln_IC50
     """
 
     def __init__(self, gnn: GeneGCN, X_train: torch.Tensor, clusters: int):
