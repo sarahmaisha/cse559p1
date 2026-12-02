@@ -1,18 +1,18 @@
 import numpy as np
 import shap
 import torch
+import torch.nn as nn
 
-from gnn.model import GeneGCN
 
-class GNNShapExplainer:
+class GeneShapExplainer:
     """
-    Class for predicting gene importance. Uses a wrapped version of GeneGCN to get predictions
-    and estimate gene importance in predicting ln_IC50
+    Class for predicting gene importance. Uses a wrapped version of a torch nn.Module to get predictions
+    and estimate gene importance in predicting ln_IC50a
     """
 
-    def __init__(self, gnn: GeneGCN, X_train: torch.Tensor, clusters: int):
+    def __init__(self, model: nn.Module, X_train: torch.Tensor, clusters: int):
         """"""
-        self.gnn = gnn
+        self.model = model
         # Background will be np array and accepts np array
         background = shap.kmeans(X_train.detach().cpu().numpy(), clusters)
         self.explainer = shap.KernelExplainer(self.predict_output, background)
@@ -26,10 +26,10 @@ class GNNShapExplainer:
 
         # gene_values has shape n_samples x num_gene_features
 
-        self.gnn.eval()
+        self.model.eval()
         with torch.no_grad():
             gene_tensor = torch.tensor(gene_values, dtype=torch.float32)
-            out = self.gnn(gene_tensor).squeeze(-1)
+            out = self.model(gene_tensor).squeeze(-1)
 
         # Must return a numpy array
         return out.cpu().numpy()
