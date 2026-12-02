@@ -44,5 +44,19 @@ class GeneShapExplainer:
         shap_values = self.explainer.shap_values(X_test_np)
         return shap_values
 
+    def get_top_k(self, X_test: torch.Tensor, k):
+        """
+        Gets the top-k genes for ln_ic50 predictions, rankings are based on which
+        genes are guessed to have driven the prediction down the most. If multiple samples
+        are given in X_test, takes the mean Shapley value of each gene before ranking.
+        """
+
+        assert X_test.shape[1] >= k, "Invalid input, k must be at most the number of genes."
+
+        shap_values = self.get_shap_values(X_test)
+        mean_shap_values = np.mean(shap_values, axis=0)
+        mean_shap_values = np.sort(mean_shap_values)
+
+        return mean_shap_values[:k+1]
 
 
