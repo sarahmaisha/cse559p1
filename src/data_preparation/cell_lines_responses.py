@@ -1,6 +1,7 @@
 import pandas as pd
 from pathlib import Path
 import numpy as np
+import json
 
 path_to_raw_data = Path("raw_datasets")
 path_to_curated_data = Path("curated_data")
@@ -23,7 +24,6 @@ def mapCellLinesToTargetGenes():
     curated_gene_symbols = set(curated_landmark_df["Symbol"])
     print(f"Number of genes from landmark set: {len(curated_gene_symbols)}")
 
-
     # Also get the putative target genes
     putative_target_genes = set()
     exempt_targets = set()
@@ -31,7 +31,7 @@ def mapCellLinesToTargetGenes():
         val = item["MAPPED_TARGET"]
         if isinstance(val, str):
             # bug fix: add strip each target: GDSC lists them as "PARP1, PARP2", so " PARP2" ( with leading space) never matches and gets removed
-            targets = [t.strip() for t in val.split(",")]
+            targets = [t.strip() for t in val.split(",") if t.strip()]
             for target in targets:
                 # bug fix: keep targets we have DepMap expression for
                 if target in depmap_symbols:
@@ -81,12 +81,36 @@ def mapCellLineToPutativeTarget():
     response_cell_line_merge = pd.read_csv(path_to_drug_responses / "ResponseCellLineMerge.csv")
 
     original_length = response_cell_line_merge.shape[0]
-    target_cell_line_merge = response_cell_line_merge[response_cell_line_merge["MAPPED_TARGET"].notna()]
+    target_cell_line_merge = response_cell_line_merge[response_cell_line_merge["MAPPED_TARGET"].notna() & response_cell_line_merge["MAPPED_TARGET"].str.strip().ne("")]
     final_length = target_cell_line_merge.shape[0]
     print(f"Kept {final_length} out of {original_length} rows")
 
     target_cell_line_merge = target_cell_line_merge.sort_values(by="DRUG_ID")
     target_cell_line_merge.to_csv(path_to_drug_targets / "TargetCellLineMerge.csv", index=False)
+
+def printStatisticts():
+    response_df = pd.read_excel(path_to_raw_data / "GDSC2_fitted_dose_response_mapped_targets_27Oct23.xlsx")
+    response_cell_line_merge = pd.read_csv(path_to_drug_responses / "ResponseCellLineMerge.csv")
+    target_cell_line_merge = pd.read_csv(path_to_drug_targets / "TargetCellLineMerge.csv")
+    cell_line_df = pd.read_csv(path_to_cell_lines / "CellLinesLandmarkGenes.csv")
+
+    with open(path_to_drug_targets / "unmapped_putative_targets.txt", "r") as f:
+        unmapped_targets = f.readlines()
+
+    n_response_drugs = response_cell_line_merge["DRUG_ID"].nunique()
+    n_mapped_drugs = target_cell_line_merge["DRUG_ID"].nunique()
+    n_unmapped_drugs = n_response_drugs - n_mapped_drugs
+
+    n_no_known_target = response_df["PUTATIVE_TARGET"].isna().sum()
+    n_curated_genes = cell_line_df.shape[1] - 1
+    n_unmapped_targets = len(unmapped_targets)
+
+    print(f"Drugs with cell line responses: {n_response_drugs}")
+    print(f"Drugs with mapped target genes: {n_mapped_drugs}")
+    print(f"Drugs without mapped target genes: {n_unmapped_drugs}")
+    print(f"Drugs without known targets: {n_no_known_target}")
+    print(f"Curated genes in cell line dataset: {n_curated_genes}")
+    print(f"Unmapped target annotations: {n_unmapped_targets}")
 
 
 
@@ -94,3 +118,4 @@ if __name__ == "__main__":
     mapCellLinesToTargetGenes()
     mapCellLineTolnc50()
     mapCellLineToPutativeTarget()
+    printStatisticts()

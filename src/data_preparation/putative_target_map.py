@@ -2,6 +2,7 @@ import pandas as pd
 from pathlib import Path
 import json
 import mygene
+from collections import defaultdict
 
 path_to_raw_data = Path("raw_datasets")
 path_to_curated_data = Path("curated_data")
@@ -13,6 +14,7 @@ path_to_drug_responses = path_to_curated_data / "drug_responses"
 def map_to_HGNC():
     gdsc2 = pd.read_excel( path_to_raw_data / "GDSC2_fitted_dose_response_27Oct23.xlsx")
     raw_targets = gdsc2["PUTATIVE_TARGET"].dropna().unique()
+    mapping = defaultdict(list)
 
     tokens = set()
     for entry in raw_targets:
@@ -20,25 +22,37 @@ def map_to_HGNC():
             tokens.add(item.strip())
 
     mg = mygene.MyGeneInfo()
-    results = mg.querymany(list(tokens),scopes="symbol,alias,prev_symbol",fields="symbol,HGNC",species="human",returnall=True)
+    results = mg.querymany(list(tokens),scopes="symbol,alias,prev_symbol",fields="symbol,HGNC,alias,prev_symbol,name",species="human",returnall=True)
 
-    # Retains top hit per query
-    mapping = {}
-    for res in results['out']:
-        query = res["query"]
-        if query not in mapping and "symbol" in res:
-            mapping[query] = res["symbol"]
+    for result in results["out"]:
+        query = result["query"]
 
-    # For missing genes, record their split version
-    missing_names = results['missing']
+        if result.get("notfound"):
+            continue
+
+        symbol = result.get("symbol", "")
+        # Exact official symbol match
+        if query.casefold() == symbol.casefold():
+            print(query, "EXACT SYMBOL MATCH")
+            mapping[query].append(result['symbol'])
+
+        # Exact alias match
+        elif query.casefold() in [a.casefold() for a in result.get("alias", [])]:
+            print(query, "EXACT ALIAS MATCH")
+            mapping[query].append(result['symbol'])
+
+        # Exact previous symbol match
+        elif query.casefold() in [p.casefold() for p in result.get("prev_symbol", [])]:
+            print(query, "EXACT PREVIOUS SYMBOL MATCH")
+            mapping[query].append(result['symbol'])
+
+        else:
+            print(query, "SOMETHING ELSE")
 
 
-    with open(path_to_drug_targets / "putative_target_hgnc_map.json", "w") as f:
-        json.dump(mapping, f, indent=4)
+        with open(path_to_drug_targets / "putative_target_hgnc_map.json", "w") as f:
+            json.dump(mapping, f, indent=4)
 
-    with open(path_to_drug_targets / "unmapped_putative_targets.txt", "w") as f:
-            for m in missing_names:
-                f.write(f"{m},\n")
 
 def add_mappings_from_hugo_msc():
     hugo = pd.read_csv( path_to_drug_targets / "hgnc-symbol-check.csv")
@@ -64,11 +78,13 @@ def add_putative_map_column_to_df():
             mapped_vals = set()
             for target in pt.split(","):
                 target = target.strip()
-                if target in mappings:
-                    mapped_vals.add(mappings[target])
+                # Exclude multivalued targets for simplicity
+                if target in mappings and len(mappings[target]) < 2:
+                    mapped_vals.add(mappings[target][0])
         gdsc2.loc[row.Index, "MAPPED_TARGET"] = ",".join(mapped_vals)
 
     gdsc2.to_excel(path_to_raw_data / "GDSC2_fitted_dose_response_mapped_targets_27Oct23.xlsx")
 
 if __name__ == "__main__":
+    map_to_HGNC()
     add_putative_map_column_to_df()
