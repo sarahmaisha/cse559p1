@@ -6,9 +6,9 @@ import torch
 # load expression (indexed by cell line), responses, and folds
 def load_tables(folder, folds_file="folds.csv"):
     folder = Path(folder)
-    expr = pd.read_csv(folder / "CellLinesLandmarkGenes.csv", index_col=0)
-    responses = pd.read_csv(folder / "responses.csv")
-    folds = pd.read_csv((folder / folds_file))
+    expr = pd.read_csv(folder / "cell_lines" / "CellLinesLandmarkGenes.csv", index_col=0)
+    responses = pd.read_csv(folder / "drug_responses" / "responses.csv")
+    folds = pd.read_csv((folder / "folds" / folds_file))
     return expr, responses, folds
 
 # Return one row per tested cell line for this drug: cell_line, ln_ic50, fold
@@ -39,7 +39,7 @@ def split_fold(df, expr, fold, val_frac=0.2, seed=0):
     is_test = (df["fold"] == fold).to_numpy()
     X_test, y_test = X[is_test], y[is_test]
     X_train, y_train = X[~is_test], y[~is_test]
-    
+
     return X_train, y_train, X_test, y_test
 
 # return mu, sd for saving

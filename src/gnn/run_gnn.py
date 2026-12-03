@@ -16,7 +16,7 @@ from train import fit, predict
 from metrics import all_metrics
 from checkpoint import save_checkpoint
 
-DATA = Path("data/real_v3/curated_data")
+DATA = Path("curated_data")
 RUN_NAME = "gnn_real_v3_nested"
 MODEL_DIR = Path("results/models") / RUN_NAME
 SEED = 0
@@ -50,11 +50,11 @@ FOLDS_FILE = "fold_assignments_team.csv"
 
 def main():
     # load everything once
-    genes, idx = load_gene_order(DATA / "CellLinesLandmarkGenes.csv")
-    edge_index, edge_weight = build_edge_index(load_edges(DATA / "interaction_edges.json", idx))
+    genes, idx = load_gene_order(DATA / "cell_lines" / "CellLinesLandmarkGenes.csv")
+    edge_index, edge_weight = build_edge_index(load_edges(DATA / "interactions" / "interaction_edges.json", idx))
     edge_weight = edge_weight / EDGE_SCALE
     expr, responses, folds = load_tables(DATA, FOLDS_FILE)
-    drugs = pd.read_csv(DATA / "drug_list.csv")["drug"].to_list()
+    drugs = pd.read_csv(DATA / "drugs" /"drug_list_preliminary_controls.csv")["drug"].to_list()
 
     parts = []
 
