@@ -226,5 +226,8 @@ graphs/
 data/
 results/
 
+# vscode
+settings.json
+
 # macOS stuff
 .DS_Store
