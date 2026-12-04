@@ -8,17 +8,16 @@ import math
 from sklearn.model_selection import KFold
 from sklearn.metrics import mean_squared_error
 
+from config import PROJECT_ROOT, DATA
+from .graph import load_gene_order, load_edges, build_edge_index
+from .data import load_tables, get_drug_rows, prepare_fold, standardize
+from .model import GeneGCN
+from .train import fit, predict
+from .metrics import all_metrics
+from .checkpoint import save_checkpoint
 
-from graph import load_gene_order, load_edges, build_edge_index
-from data import load_tables, get_drug_rows, prepare_fold, standardize
-from model import GeneGCN
-from train import fit, predict
-from metrics import all_metrics
-from checkpoint import save_checkpoint
-
-DATA = Path("curated_data")
 RUN_NAME = "gnn_real_v3_nested"
-MODEL_DIR = Path("results/models") / RUN_NAME
+MODEL_DIR = PROJECT_ROOT / "results/models" / RUN_NAME
 SEED = 0
 EDGE_SCALE = 1000.0
 

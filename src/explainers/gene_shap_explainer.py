@@ -12,27 +12,34 @@ class GeneShapExplainer:
 
     def __init__(self, model: nn.Module, X_train: torch.Tensor, clusters: int):
         """"""
-        self.model = model
+        self.model = model.to("cuda")
+        self.model.eval()
         # Background will be np array and accepts np array
         background = shap.kmeans(X_train.detach().cpu().numpy(), clusters)
         self.explainer = shap.KernelExplainer(self.predict_output, background)
 
 
-    def predict_output(self, gene_values: np.array):
+    def predict_output(self, X: np.array):
         """
         Wrapper function for Kernel Explainer to generate an output given np array
         of gene values
         """
+        batch_size = 32
+        outputs = []
 
-        # gene_values has shape n_samples x num_gene_features
+        for i in range(0, len(X), batch_size):
+            gene_tensor = torch.tensor(
+                X[i:i + batch_size],
+                dtype=torch.float32,
+                device="cuda"
+            )
 
-        self.model.eval()
-        with torch.no_grad():
-            gene_tensor = torch.tensor(gene_values, dtype=torch.float32)
-            out = self.model(gene_tensor).squeeze(-1)
+            with torch.no_grad():
+                out = self.model(gene_tensor).squeeze(-1)
 
-        # Must return a numpy array
-        return out.cpu().numpy()
+            outputs.append(out.cpu().numpy())
+
+        return np.concatenate(outputs)
 
     def get_shap_values(self, X_test: torch.Tensor):
         """
@@ -41,7 +48,7 @@ class GeneShapExplainer:
         that gene j of sample i had on the predicted value.
         """
         X_test_np = X_test.detach().cpu().numpy()
-        shap_values = self.explainer.shap_values(X_test_np)
+        shap_values = self.explainer.shap_values(X_test_np, n_samples=100)
         return shap_values
 
     def get_top_k(self, X_test: torch.Tensor, k):

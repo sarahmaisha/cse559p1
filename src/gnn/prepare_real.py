@@ -4,7 +4,9 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-FOLDER = Path("data/real_v2/curated_data")
+from config import DATA
+
+FOLDER = DATA
 SEED = 559
 N_FOLDS = 5
 

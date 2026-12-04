@@ -1,5 +1,6 @@
 import torch
-from model import GeneGCN
+
+from .model import GeneGCN
 
 # Save configuration of model
 # model_config = GeneGCN constructor settings (emb, hidden, ...), not the learned weights (those are in state_dict)
