@@ -45,7 +45,7 @@ def fit(model, X_tr, y_tr, X_val, y_val, lr=1e-3, weight_decay=1e-4,
 
     for epoch in range(max_epochs):
         train_loss = train_one_epoch(model, optimizer, X_tr, y_tr, batch_size)
-        
+
         # Early stopping for inner_cv training, which uses a validation set
         if X_val != None and y_val != None:
             val_loss = evaluate(model, X_val, y_val)
@@ -62,18 +62,18 @@ def fit(model, X_tr, y_tr, X_val, y_val, lr=1e-3, weight_decay=1e-4,
             elif epoch - best_epoch >= patience:
                 # no improvement
                 break
-            
+
     if best_state != None:
         model.load_state_dict(best_state)
         print(f"best epoch {best_epoch}, val {best_val:.4f}")
-        
+
     return model, history
 
 # returns predictions
 def predict(model, X):
     model.eval()
     with torch.no_grad():
-        return model(X).squeeze(-1).numpy()
+        return model(X).squeeze(-1).cpu().numpy()
 
 if __name__ == "__main__":
     from graph import load_gene_order, load_edges, build_edge_index

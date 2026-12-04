@@ -58,6 +58,8 @@ def main():
 
     parts = []
 
+    device = ("cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "cpu")
+    print(f"Using {device} device")
     # temp pilot
     # drugs = pd.read_csv(DATA / "drug_list.csv")["drug"].to_list()[:1]
 
@@ -68,6 +70,12 @@ def main():
             torch.manual_seed(SEED)
             # prepare this drug + fold
             X_outer_tr, y_outer_tr, X_te, y_te = prepare_fold(drug, fold, expr, responses, folds)
+
+            # Move data to gpu. Normally should do in batches but A100 is beefy enough to handle it.
+            X_outer_tr = X_outer_tr.to(device)
+            y_outer_tr = y_outer_tr.to(device)
+            X_te = X_te.to(device)
+            y_te = y_te.to(device)
 
             best_score = math.inf
             best_model_config = None
@@ -93,12 +101,12 @@ def main():
 
                     # add seed for model
                     torch.manual_seed(SEED)
-                    model = GeneGCN(edge_index, edge_weight, n_genes=len(genes), **model_config)
+                    model = GeneGCN(edge_index, edge_weight, n_genes=len(genes), **model_config).to(device)
                     model, history = fit(model, X_tr, y_tr, X_val, y_val, **fit_params)
                     best_epochs.append(history[-1]["best_epoch"])
 
                     y_pred = predict(model, X_val)
-                    score = mean_squared_error(y_val, y_pred)
+                    score = mean_squared_error(y_val.cpu(), y_pred)
                     inner_results.append(score)
 
                 # Take the average score of these params across all 5 inner folds
@@ -114,7 +122,7 @@ def main():
             X_train, X_test, mu, sd = standardize(X_outer_tr, X_te)
             print(f"{drug} fold {fold}: chose {best_model_config} {best_fit_params} (inner MSE {best_score:.3f})")
             # Train a fresh model using all outer training samples with best params
-            model = GeneGCN(edge_index, edge_weight, n_genes=len(genes), **best_model_config)
+            model = GeneGCN(edge_index, edge_weight, n_genes=len(genes), **best_model_config).to(device)
             # Use the median of the best epochs from best hyperparameters
             median_epochs = int(np.median(best_epochs_for_params)) + 1
 
@@ -133,10 +141,10 @@ def main():
                 "drug": drug,
                 "cell_line": test_lines,
                 "fold": fold,
-                "y_true": y_te.numpy(),
+                "y_true": y_te.cpu().numpy(),
                 "y_pred": y_pred,
             }))
-            m = all_metrics(y_te.numpy(), y_pred)
+            m = all_metrics(y_te.cpu().numpy(), y_pred)
             print(f"{drug} fold {fold}: n={len(y_te)}  rmse {m['rmse']:.3f}  r2 {m['r2']:.3f}  spearman {m['spearman']:.3f} time {time.time() - t0:.0f}s")
 
     preds = pd.concat(parts, ignore_index=True)
