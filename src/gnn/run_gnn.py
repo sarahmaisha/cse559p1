@@ -8,7 +8,7 @@ import math
 from sklearn.model_selection import KFold
 from sklearn.metrics import mean_squared_error
 
-from config import PROJECT_ROOT, DATA
+from config import PROJECT_ROOT, DATA, SEED
 from .graph import load_gene_order, load_edges, build_edge_index
 from .data import load_tables, get_drug_rows, prepare_fold, standardize
 from .model import GeneGCN
@@ -17,8 +17,7 @@ from .metrics import all_metrics
 from .checkpoint import save_checkpoint
 
 RUN_NAME = "gnn_real_v3_nested"
-MODEL_DIR = PROJECT_ROOT / "results/models" / RUN_NAME
-SEED = 0
+MODEL_DIR = PROJECT_ROOT / "results" / "models" / RUN_NAME
 EDGE_SCALE = 1000.0
 
 
@@ -42,10 +41,6 @@ param_grid = [
     ({"emb": 16, "hidden": 32, "dropout": 0.4, "edge_weight_threshold": 0.7, "skip": True},  {"lr": 1e-3, "weight_decay": 1e-4, "patience": 10}),
     ({"emb": 8,  "hidden": 16, "dropout": 0.3, "edge_weight_threshold": 0.9, "skip": True},  {"lr": 5e-4, "weight_decay": 1e-4, "patience": 10}),
 ]
-
-OUT = Path("results/predictions")
-FOLDS_FILE = "fold_assignments_team.csv"
-
 
 def main():
     # load everything once

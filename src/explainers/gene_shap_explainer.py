@@ -11,10 +11,11 @@ class GeneShapExplainer:
     """
 
     def __init__(self, model: nn.Module, X_train: torch.Tensor, clusters: int):
-        """"""
-        self.model = model.to("cuda")
-        self.model.eval()
+
+        self.device = ("cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "cpu")
+        self.model = model.to(self.device)
         # Background will be np array and accepts np array
+        np.random.seed(42)
         background = shap.kmeans(X_train.detach().cpu().numpy(), clusters)
         self.explainer = shap.KernelExplainer(self.predict_output, background)
 
@@ -24,20 +25,24 @@ class GeneShapExplainer:
         Wrapper function for Kernel Explainer to generate an output given np array
         of gene values
         """
-        batch_size = 32
+        batch_size = 256
         outputs = []
 
-        for i in range(0, len(X), batch_size):
-            gene_tensor = torch.tensor(
-                X[i:i + batch_size],
-                dtype=torch.float32,
-                device="cuda"
-            )
+        self.model.eval()
 
-            with torch.no_grad():
-                out = self.model(gene_tensor).squeeze(-1)
+        with torch.inference_mode():
 
-            outputs.append(out.cpu().numpy())
+            for i in range(0, len(X), batch_size):
+                gene_tensor = torch.tensor(
+                    X[i:i + batch_size],
+                    dtype=torch.float32,
+                    device=self.device
+                )
+
+                with torch.no_grad():
+                    out = self.model(gene_tensor).squeeze(-1)
+
+                outputs.append(out.cpu().numpy().reshape(-1))
 
         return np.concatenate(outputs)
 
@@ -48,7 +53,7 @@ class GeneShapExplainer:
         that gene j of sample i had on the predicted value.
         """
         X_test_np = X_test.detach().cpu().numpy()
-        shap_values = self.explainer.shap_values(X_test_np, n_samples=100)
+        shap_values = self.explainer.shap_values(X_test_np, n_sample=50)
         return shap_values
 
     def get_top_k(self, X_test: torch.Tensor, k):
@@ -62,7 +67,7 @@ class GeneShapExplainer:
         shap_values = self.get_shap_values(X_test)
         mean_shap_values = np.mean(np.abs(shap_values), axis=0)
 
-        values,indices = np.top_k(mean_shap_values, k=k, mode="largest")
+        indices = np.argpartition(mean_shap_values, -k)[-k:]
 
         return indices
 

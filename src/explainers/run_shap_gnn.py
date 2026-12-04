@@ -2,14 +2,18 @@ import pandas as pd
 from pathlib import Path
 import sys
 
+from config import DATA
 from gnn.checkpoint import load_checkpoint
 from gnn.data import prepare_fold, load_tables, get_drug_rows, prepare_fold, standardize
-from gnn.run_gnn import DATA, FOLDS_FILE, MODEL_DIR
+from gnn.run_gnn import FOLDS_FILE, MODEL_DIR
 
 from .gene_shap_explainer import GeneShapExplainer
+from .gene_gradient_explainer import GeneGradientExplainer
 
 def run_shap_on_gnn(drug):
-
+    """
+    Run SHAP on the GNN for a given drug. Ouputs top-k genes for each cell line
+    """
     expr, responses, folds = load_tables(DATA, FOLDS_FILE)
     df = get_drug_rows(drug, responses, folds)
 
@@ -20,10 +24,9 @@ def run_shap_on_gnn(drug):
 
         X_train, X_test, _, _ = standardize(X_outer_tr, X_te)
 
-        gene_explainer = GeneShapExplainer(pretrained_model, X_train, 50)
-
-        top_k_genes = gene_explainer.get_top_k(X_test[:10], 100)
-        print(top_k_genes)
+        gene_explainer = GeneGradientExplainer(pretrained_model, X_train)
+        for row in X_test:
+            top_k_genes = gene_explainer.get_top_k(row, 100)
 
 if __name__ == "__main__":
     drugs = pd.read_csv(DATA / "drugs" / "drug_list_preliminary_controls.csv")["drug"].to_list()

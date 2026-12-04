@@ -4,10 +4,9 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from config import DATA
+from config import DATA, SEED
 
 FOLDER = DATA
-SEED = 559
 N_FOLDS = 5
 
 # Preliminary control subset (proposal classes), all with targets already in the current gene panel.
