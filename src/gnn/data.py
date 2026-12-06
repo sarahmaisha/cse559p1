@@ -3,8 +3,10 @@ from pathlib import Path
 import numpy as np
 import torch
 
+from config import DATA
+
 # load expression (indexed by cell line), responses, and folds
-def load_tables(folder, folds_file="folds.csv"):
+def load_tables(folder, folds_file="folds.csv") -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     folder = Path(folder)
     expr = pd.read_csv(folder / "cell_lines" / "CellLinesLandmarkGenes.csv", index_col=0)
     responses = pd.read_csv(folder / "drug_responses" / "responses.csv")
@@ -12,7 +14,7 @@ def load_tables(folder, folds_file="folds.csv"):
     return expr, responses, folds
 
 # Return one row per tested cell line for this drug: cell_line, ln_ic50, fold
-def get_drug_rows(drug, responses, folds):
+def get_drug_rows(drug, responses, folds) -> pd.DataFrame:
     r = responses[responses["drug"] == drug]
     f = folds[folds["drug"] == drug]
 
@@ -27,9 +29,14 @@ def get_drug_rows(drug, responses, folds):
         )
     return df
 
+def get_drug_targets() -> pd.DataFrame:
+    target_cell_line_merge = pd.read_csv(DATA / "drug_targets" / "TargetCellLineMerge.csv")
+    target_cell_line_merge = target_cell_line_merge.drop(columns=["SANGER_MODEL_ID", "ModelID"])
+    drug_targets = target_cell_line_merge.groupby('DRUG_ID', as_index=False)
+    return drug_targets
 
 # Return X/y arrays for train, validation, and test for one fold.
-def split_fold(df, expr, fold, val_frac=0.2, seed=0):
+def split_fold(df, expr, fold, val_frac=0.2, seed=0) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     # row i = df's cell line i
     X = expr.loc[df["cell_line"]].to_numpy()
     # item i = df's cell line i
@@ -43,7 +50,7 @@ def split_fold(df, expr, fold, val_frac=0.2, seed=0):
     return X_train, y_train, X_test, y_test
 
 # return mu, sd for saving
-def standardize(X_train, X_test):
+def standardize(X_train, X_test) -> tuple[pd.DataFrame, pd.DataFrame, float, float]:
     # use training mean/std to prevent leaking
     mu = X_train.mean(axis=0)
     sd = X_train.std(axis=0)
@@ -58,11 +65,11 @@ def standardize(X_train, X_test):
     return X_train, X_test, mu, sd
 
 # Convert each NumPy array to a float32 torch tensor
-def to_tensors(*arrays):
+def to_tensors(*arrays) -> list[torch.Tensor]:
     return [torch.tensor(a, dtype=torch.float32) for a in arrays]
 
 # combine all helper functions to prepare fold
-def prepare_fold(drug, fold, expr, responses, folds, val_frac=0.2, seed=0):
+def prepare_fold(drug, fold, expr, responses, folds, val_frac=0.2, seed=0) -> list[torch.Tensor]:
     df = get_drug_rows(drug, responses, folds)
     X_tr, y_tr, X_te, y_te = split_fold(df, expr, fold, val_frac, seed)
     tensors = to_tensors(X_tr, y_tr, X_te, y_te)
