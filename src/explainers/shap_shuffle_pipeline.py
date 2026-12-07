@@ -1,8 +1,8 @@
 import pandas as pd
-from pathlib import Path
 import numpy as np
 import torch
-import torch.nn as nn
+import os
+from pathlib import Path
 
 from config import DATA, RESULTS
 from gnn.checkpoint import load_checkpoint
@@ -12,13 +12,15 @@ from gnn.train import fit
 from gnn.metrics import precision_recall_f
 
 from .gene_gradient_explainer import GeneGradientExplainer
-from .run_shap_gnn import K_VALUES
+from .run_shap import K_VALUES
+
+MODEL_TYPE = None
 
 def reset_weights(m):
     if hasattr(m, 'reset_parameters'):
         m.reset_parameters()
 
-def performed_shap_on_shuffled_data():
+def run_shap_on_shuffled_data(model_directory: Path=MODEL_DIR):
 
     # Get the list of genes
     expr = pd.read_csv(DATA / "cell_lines" / "CellLinesLandmarkGenes.csv", index_col=0)
@@ -44,7 +46,7 @@ def performed_shap_on_shuffled_data():
         drug_targets = drug_row.MAPPED_TARGET.split(",")
 
         # Get the total number of SHAP hits for top-k features for k = 25,50,100
-        all_hits = shap_shuffle_test(drug_id, drug_targets, genes, num_shuffles)
+        all_hits = shap_shuffle_test(model_directory, drug_id, drug_targets, genes, num_shuffles)
         # Shape: (num_shuffles, num_cell_lines, num_k_values)
 
         all_scores = [[[precision_recall_f(num_hits,k - num_hits, len(drug_targets) - num_hits) for k, num_hits in zip(K_VALUES, hits)] for hits in shuffle] for shuffle in all_hits]
@@ -80,10 +82,11 @@ def performed_shap_on_shuffled_data():
         )
 
         results = pd.concat([results, pd.DataFrame(entries)], ignore_index=True)
-        results.to_csv(RESULTS / "target_predictions" / "shuffled_target_predictions.csv",index=False)
+        folder_path = RESULTS / f"{MODEL_TYPE}_target_predictions"
+        os.makedirs(folder_path, exist_ok=True)
+        results.to_csv(folder_path / "shuffled_target_predictions.csv",index=False)
 
-
-def shap_shuffle_test(drug, targets, genes, n_trials) -> np.array:
+def shap_shuffle_test(model_directory, drug, targets, genes, n_trials) -> np.array:
     """
     For a given drug, retrain a model (with fixed hyperparams) on shuffled ln_IC50 responses and
     recalculate shap values. Counts how many times the target gene(s) appears in top-k
@@ -115,9 +118,13 @@ def shap_shuffle_test(drug, targets, genes, n_trials) -> np.array:
             y_te = y_te.to(device)
 
             try:
-                model, fit_params, ckpt = load_checkpoint(MODEL_DIR / f"{drug}_fold{fold}.pt")
+                model, fit_params, ckpt = load_checkpoint(model_directory / f"{drug}_fold{fold}.pt")
             except Exception as e:
                 continue
+
+            global MODEL_TYPE
+            MODEL_TYPE = type(model).__name__
+
             # Reset the weights only
             model.apply(reset_weights)
             X_train, X_test, _, _ = standardize(X_outer_tr, X_te)
@@ -144,10 +151,10 @@ def shap_shuffle_test(drug, targets, genes, n_trials) -> np.array:
 
     return res
 
-def calculate_enrichment():
+def calculate_enrichment(results_directory):
 
-    real_shap_df = pd.read_csv(RESULTS / "target_predictions" / "target_predictions.csv")
-    shuffled_shap_df = pd.read_csv(RESULTS / "shuffled_target_predictions" / "shuffled_target_predictions.csv")
+    real_shap_df = pd.read_csv(results_directory / "target_predictions.csv")
+    shuffled_shap_df = pd.read_csv(results_directory / "shuffled_target_predictions.csv")
 
     # Assumes real and shuffled have the same shape and ordering
     assert len(real_shap_df) == len(shuffled_shap_df)
@@ -179,7 +186,11 @@ def calculate_enrichment():
             }
         )
 
+    results = pd.DataFrame(entries)
+    results.to_csv(results_directory / "enrichment_values.csv",index=False)
+
+
 if __name__ == "__main__":
-    performed_shap_on_shuffled_data()
+    run_shap_on_shuffled_data()
 
 

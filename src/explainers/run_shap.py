@@ -1,8 +1,8 @@
 import pandas as pd
-from pathlib import Path
 import numpy as np
+import os
 import torch
-import torch.nn as nn
+from pathlib import Path
 
 from config import DATA, RESULTS
 from gnn.checkpoint import load_checkpoint
@@ -12,10 +12,14 @@ from gnn.metrics import precision_recall_f
 
 from .gene_gradient_explainer import GeneGradientExplainer
 
-K_VALUES = [25,50,100]
+K_VALUES = [10,25,50]
+MODEL_TYPE = None
 
-def run_shap():
-
+def run_shap(model_directory: Path=MODEL_DIR):
+    """
+    For each drug-model pair with targets, calculate the average number of putative target hits across
+    all cell lines as well as mean precision, recall, and f-score
+    """
     # Get the list of genes
     expr = pd.read_csv(DATA / "cell_lines" / "CellLinesLandmarkGenes.csv", index_col=0)
     genes = expr.columns.to_list()
@@ -39,7 +43,7 @@ def run_shap():
         drug_targets = drug_row.MAPPED_TARGET.split(",")
 
         # Get the total number of SHAP hits for top-k features for k = 25,50,100
-        all_hits = run_shap_for_drug(drug_id, drug_targets, genes)
+        all_hits = run_shap_for_drug(model_directory, drug_id, drug_targets, genes)
         all_scores = [[precision_recall_f(num_hits, k - num_hits, len(drug_targets) - num_hits)for k, num_hits in zip(K_VALUES, hits)]for hits in all_hits]
 
         mean_hits = np.mean(all_hits, axis=0)
@@ -69,9 +73,11 @@ def run_shap():
         )
 
         results = pd.concat([results, pd.DataFrame(entries)], ignore_index=True)
-        results.to_csv(RESULTS / "target_predictions" / "target_predictions.csv",index=False)
+        folder_path = RESULTS / f"{MODEL_TYPE}_target_predictions"
+        os.makedirs(folder_path, exist_ok=True)
+        results.to_csv(folder_path / "target_predictions.csv",index=False)
 
-def run_shap_for_drug(drug, targets, genes) -> np.array:
+def run_shap_for_drug(model_directory, drug, targets, genes) -> np.array:
     """
     For a given drug and pretrained model, calculate the SHAP values.
     Counts how many times the target gene(s) appears in top-k.
@@ -99,10 +105,12 @@ def run_shap_for_drug(drug, targets, genes) -> np.array:
 
 
         try:
-            model, _, _ = load_checkpoint(MODEL_DIR / f"{drug}_fold{fold}.pt")
+            model, _, _ = load_checkpoint(model_directory / f"{drug}_fold{fold}.pt")
         except Exception as e:
             continue
 
+        global MODEL_TYPE
+        MODEL_TYPE = type(model).__name__
         X_train, X_test, _, _ = standardize(X_outer_tr, X_te)
         gene_explainer = GeneGradientExplainer(model, X_train)
         rankings = gene_explainer.get_top_k(X_test, max(K_VALUES))
