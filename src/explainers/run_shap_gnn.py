@@ -8,6 +8,7 @@ from config import DATA, RESULTS
 from gnn.checkpoint import load_checkpoint
 from gnn.data import prepare_fold, load_tables, get_drug_rows, prepare_fold, standardize, get_drug_targets
 from gnn.run_gnn import FOLDS_FILE, MODEL_DIR
+from gnn.metrics import precision_recall_f
 
 from .gene_gradient_explainer import GeneGradientExplainer
 
@@ -23,7 +24,13 @@ def run_shap():
     # Get the drug targets
     drug_targets_df = get_drug_targets()
 
-    results = pd.DataFrame(columns=['Drug_ID'] + [f"Top-{k}-hits" for k in K_VALUES])
+    cols = [
+        'Drug_ID',
+        'Num_targets',
+        *(f"Top-{k}-hits" for k in K_VALUES),
+        *(metric for k in K_VALUES for metric in (f'{k}-Precision', f'{k}-Recall', f'{k}-F-score'))
+    ]
+    results = pd.DataFrame(columns=cols)
 
     for drug_row in drug_targets_df.itertuples():
         drug_id = drug_row.DRUG_ID
@@ -33,14 +40,28 @@ def run_shap():
 
         # Get the total number of SHAP hits for top-k features for k = 25,50,100
         hits = run_shap_for_drug(drug_id, drug_targets, genes)
+        precision, recall, f_score = [precision_recall_f(num_hits, k-num_hits, len(drug_targets)-num_hits) for k, num_hits in zip(K_VALUES, hits)]
         results = pd.concat(results,pd.DataFrame([
             {
-                "Drug_ID": drug_id,
-                f"Top-{K_VALUES[0]}-hits": hits[0],
-                f"Top-{K_VALUES[1]}-hits": hits[1],
-                f"Top-{K_VALUES[2]}-hits": hits[2],
+            'Drug_ID': drug_id,
+            **{f"Top-{k}-hits": hits[k] for k in K_VALUES},
+            'Num_targets': len(drug_targets),
+            **{
+                f'{hits[k]}-Hits': hits[k] for k in K_VALUES
+            },
+            **{
+                metric_name: metric_val
+                for k in K_VALUES
+                    for metric_name, metric_val in [
+                        (f'{k}-Precision', precision[k]),
+                        (f'{k}-Recall', recall[k]),
+                        (f'{k}-F-score', f_score[k]),
+                ]
             }
-        ]), ignore_index=True)
+            }
+        ]),
+        ignore_index=True)
+
         results.to_csv(RESULTS / "target_predictions" / "target_predictions.csv", index=False)
 
 def run_shap_for_drug(drug, targets, genes) -> np.array:

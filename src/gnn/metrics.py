@@ -10,6 +10,24 @@ def all_metrics(y_true, y_pred):
         "spearman": float(spearmanr(y_true, y_pred).statistic),
     }
 
+def precision_recall_f(true_positve, false_positve, false_negative):
+    """Given TP, FP, FN, returns precision score, recall score, and F-score in that order
+    """
+
+    precision = float(true_positve) / (true_positve + false_positve) if (true_positve + false_positve) > 0 else 0.0
+    recall = float(true_positve) / (true_positve + false_negative) if (true_positve + false_negative) > 0 else 0.0
+    f_score = 2 * (precision * recall) / (precision+recall) if (precision+recall) > 0 else 0.0
+
+    return precision, recall, f_score
+
+def f_beta_score(true_positve, false_positve, false_negative, beta):
+    """ Returns F_Beta-score given TP, FP, FN, and Beta
+    """
+    precision = float(true_positve) / (true_positve + false_positve) if (true_positve + false_positve) > 0 else 0.0
+    recall = float(true_positve) / (true_positve + false_negative) if (true_positve + false_negative) > 0 else 0.0
+    return (1 + beta**2) * ((precision*recall) / ((beta**2 *precision) + recall))
+
+
 if __name__ == "__main__":
     rng = np.random.default_rng(0)
     y_true = rng.normal(3, 1.5, 100)
