@@ -58,16 +58,17 @@ class GeneShapExplainer:
 
     def get_top_k(self, X_test: torch.Tensor, k):
         """
-        Gets the top-k genes for ln_ic50 predictions, are based on absolute value. If multiple samples
-        are given in X_test, takes the mean absolute Shapley value of each gene before ranking.
+        Gets the top-k genes for ln_ic50 predictions, are based on absolute value.
+        Takes the mean absolute Shapley value of each gene before ranking.
+
+        returns: The indeces of the largest shap values for each sample.
         """
 
         assert X_test.shape[1] >= k, "Invalid input, k must be at most the number of genes."
 
         shap_values = self.get_shap_values(X_test)
-        mean_shap_values = np.mean(np.abs(shap_values), axis=0)
 
-        indices = np.argpartition(mean_shap_values, -k)[-k:]
+        indices = np.argpartition(shap_values, kth=-k, axis=1)[:, -k:]
 
         return indices
 

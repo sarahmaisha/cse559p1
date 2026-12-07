@@ -26,12 +26,12 @@ def run_shap():
 
     cols = [
         'Drug_ID',
-        'Num_targets',
-        *(f"Top-{k}-hits" for k in K_VALUES),
-        *(metric for k in K_VALUES for metric in (f'{k}-Precision', f'{k}-Recall', f'{k}-F-score'))
+        'Num_Targets',
+        *(f"Top_{k}_Hits" for k in K_VALUES),
+        *(metric for k in K_VALUES for metric in (f'Precision@{k}', f'Recall@{k}', f'F-score@{k}'))
     ]
     results = pd.DataFrame(columns=cols)
-
+    entries = []
     for drug_row in drug_targets_df.itertuples():
         drug_id = drug_row.DRUG_ID
 
@@ -40,41 +40,48 @@ def run_shap():
 
         # Get the total number of SHAP hits for top-k features for k = 25,50,100
         all_hits = run_shap_for_drug(drug_id, drug_targets, genes)
-        for hits in all_hits:
-            if len(hits) > 0:
-                scores = [precision_recall_f(num_hits, k-num_hits, len(drug_targets)-num_hits) for k, num_hits in zip(K_VALUES, hits)]
-                precision = [score[0] for score in scores]
-                recall = [score[1] for score in scores]
-                f_score = [score[2] for score in scores]
+        all_scores = [[precision_recall_f(num_hits, k - num_hits, len(drug_targets) - num_hits)for k, num_hits in zip(K_VALUES, hits)]for hits in all_hits]
 
-                results = pd.concat([results,pd.DataFrame([
-                    {
-                    'Drug_ID': drug_id,
-                    **{f"Top-{k}-hits": hits[index] for index, k in enumerate(K_VALUES)},
-                    'Num_targets': len(drug_targets),
-                    **{
-                        metric_name: metric_val
-                        for index, k in enumerate(K_VALUES)
-                            for metric_name, metric_val in [
-                                (f'{k}-Precision', precision[index]),
-                                (f'{k}-Recall', recall[index]),
-                                (f'{k}-F-score', f_score[index]),
-                        ]
-                    }
-                    }
-                ])],
-                ignore_index=True)
+        mean_hits = np.mean(all_hits, axis=0)
+        mean_precision = np.mean([[score[0] for score in scores] for scores in all_scores], axis=0)
+        mean_recall = np.mean([[score[1] for score in scores] for scores in all_scores], axis=0)
+        mean_f_score = np.mean([[score[2] for score in scores] for scores in all_scores], axis=0)
 
-                results.to_csv(RESULTS / "target_predictions" / "target_predictions.csv", index=False)
+        entries.append(
+            {
+                'Drug_ID': drug_id,
+                'Num_Cell_Lines': len(all_hits),
+                'Num_Targets': len(drug_targets),
+                **{
+                    f'Mean_Top_{k}_Hits': mean_hits[index]
+                    for index, k in enumerate(K_VALUES)
+                },
+                **{
+                    metric_name: metric_val
+                    for index, k in enumerate(K_VALUES)
+                    for metric_name, metric_val in [
+                        (f'Mean_Precision@{k}', mean_precision[index]),
+                        (f'Mean_Recall@{k}', mean_recall[index]),
+                        (f'Mean_F-score@{k}', mean_f_score[index]),
+                    ]
+                },
+            }
+        )
+
+        results = pd.concat([results, pd.DataFrame(entries)], ignore_index=True)
+        results.to_csv(RESULTS / "target_predictions" / "target_predictions.csv",index=False)
 
 def run_shap_for_drug(drug, targets, genes) -> np.array:
     """
     For a given drug and pretrained model, calculate the SHAP values.
-    Counts how many times the target gene(s) appears in top-k
+    Counts how many times the target gene(s) appears in top-k.
 
     drug: the drug to test
     targets: the drug targets
     genes: the gene panel to check top-k features against
+
+    returns: an (n,K) matrix where n is the number of samples and K is the
+    the number of values that k takes on.
     """
 
     device = ("cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "cpu")
@@ -98,22 +105,21 @@ def run_shap_for_drug(drug, targets, genes) -> np.array:
 
         X_train, X_test, _, _ = standardize(X_outer_tr, X_te)
         gene_explainer = GeneGradientExplainer(model, X_train)
+        rankings = gene_explainer.get_top_k(X_test, max(K_VALUES))
 
-        for row in X_test:
+        for row in rankings:
             # Get all top k, then narrow down to 25, 50, 100
             hits_array = []
-            top_genes = gene_explainer.get_top_k(row, max(K_VALUES))
-
             for k in K_VALUES:
                 hits = 0
-                top_k_genes = top_genes[:k]
+                top_k_genes = row[:k]
                 for top_gene in top_k_genes:
                     if genes[top_gene] in targets:
                         hits += 1
                 hits_array.append(hits)
             all_hits.append(hits_array)
 
-    return all_hits
+    return np.array(all_hits)
 
 if __name__ == "__main__":
     run_shap()
