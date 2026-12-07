@@ -8,7 +8,7 @@ import math
 from sklearn.model_selection import KFold
 from sklearn.metrics import mean_squared_error
 
-from config import PROJECT_ROOT, DATA, SEED
+from config import PROJECT_ROOT, DATA, SEED, FOLDS_FILE
 from .graph import load_gene_order, load_edges, build_edge_index
 from .data import load_tables, get_drug_rows, prepare_fold, standardize
 from .model import GeneGCN

@@ -39,30 +39,33 @@ def run_shap():
         drug_targets = drug_row.MAPPED_TARGET.split(",")
 
         # Get the total number of SHAP hits for top-k features for k = 25,50,100
-        hits = run_shap_for_drug(drug_id, drug_targets, genes)
-        precision, recall, f_score = [precision_recall_f(num_hits, k-num_hits, len(drug_targets)-num_hits) for k, num_hits in zip(K_VALUES, hits)]
-        results = pd.concat(results,pd.DataFrame([
-            {
-            'Drug_ID': drug_id,
-            **{f"Top-{k}-hits": hits[k] for k in K_VALUES},
-            'Num_targets': len(drug_targets),
-            **{
-                f'{hits[k]}-Hits': hits[k] for k in K_VALUES
-            },
-            **{
-                metric_name: metric_val
-                for k in K_VALUES
-                    for metric_name, metric_val in [
-                        (f'{k}-Precision', precision[k]),
-                        (f'{k}-Recall', recall[k]),
-                        (f'{k}-F-score', f_score[k]),
-                ]
-            }
-            }
-        ]),
-        ignore_index=True)
+        all_hits = run_shap_for_drug(drug_id, drug_targets, genes)
+        for hits in all_hits:
+            if len(hits) > 0:
+                scores = [precision_recall_f(num_hits, k-num_hits, len(drug_targets)-num_hits) for k, num_hits in zip(K_VALUES, hits)]
+                precision = [score[0] for score in scores]
+                recall = [score[1] for score in scores]
+                f_score = [score[2] for score in scores]
 
-        results.to_csv(RESULTS / "target_predictions" / "target_predictions.csv", index=False)
+                results = pd.concat([results,pd.DataFrame([
+                    {
+                    'Drug_ID': drug_id,
+                    **{f"Top-{k}-hits": hits[index] for index, k in enumerate(K_VALUES)},
+                    'Num_targets': len(drug_targets),
+                    **{
+                        metric_name: metric_val
+                        for index, k in enumerate(K_VALUES)
+                            for metric_name, metric_val in [
+                                (f'{k}-Precision', precision[index]),
+                                (f'{k}-Recall', recall[index]),
+                                (f'{k}-F-score', f_score[index]),
+                        ]
+                    }
+                    }
+                ])],
+                ignore_index=True)
+
+                results.to_csv(RESULTS / "target_predictions" / "target_predictions.csv", index=False)
 
 def run_shap_for_drug(drug, targets, genes) -> np.array:
     """
@@ -79,7 +82,7 @@ def run_shap_for_drug(drug, targets, genes) -> np.array:
     expr, responses, folds = load_tables(DATA, FOLDS_FILE)
     df = get_drug_rows(drug, responses, folds)
 
-    total_hits = np.array([])
+    all_hits = []
     for fold in sorted(df["fold"].unique()):
         X_outer_tr, y_outer_tr, X_te, y_te = prepare_fold(drug, fold, expr, responses, folds)
         X_outer_tr = X_outer_tr.to(device)
@@ -87,25 +90,30 @@ def run_shap_for_drug(drug, targets, genes) -> np.array:
         X_te = X_te.to(device)
         y_te = y_te.to(device)
 
-        model, _, _ = load_checkpoint(MODEL_DIR / f"{drug}_fold{fold}.pt")
-        X_train, X_test, _, _ = standardize(X_outer_tr, X_te)
 
+        try:
+            model, _, _ = load_checkpoint(MODEL_DIR / f"{drug}_fold{fold}.pt")
+        except Exception as e:
+            continue
+
+        X_train, X_test, _, _ = standardize(X_outer_tr, X_te)
         gene_explainer = GeneGradientExplainer(model, X_train)
 
-        hits_array = np.array([])
         for row in X_test:
             # Get all top k, then narrow down to 25, 50, 100
+            hits_array = []
             top_genes = gene_explainer.get_top_k(row, max(K_VALUES))
+
             for k in K_VALUES:
                 hits = 0
                 top_k_genes = top_genes[:k]
                 for top_gene in top_k_genes:
                     if genes[top_gene] in targets:
                         hits += 1
-                hits_array = np.append(hits_array, hits)
-        total_hits = total_hits + hits_array
+                hits_array.append(hits)
+            all_hits.append(hits_array)
 
-    return total_hits
+    return all_hits
 
 if __name__ == "__main__":
     run_shap()

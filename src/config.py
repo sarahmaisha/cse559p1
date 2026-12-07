@@ -6,3 +6,4 @@ SEED = 0
 
 DATA = PROJECT_ROOT / "curated_data"
 RESULTS = PROJECT_ROOT / "results"
+FOLDS_FILE = DATA / "folds" / "fold_assignments_team.csv"

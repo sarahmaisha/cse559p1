@@ -32,7 +32,8 @@ def get_drug_rows(drug, responses, folds) -> pd.DataFrame:
 def get_drug_targets() -> pd.DataFrame:
     target_cell_line_merge = pd.read_csv(DATA / "drug_targets" / "TargetCellLineMerge.csv")
     target_cell_line_merge = target_cell_line_merge.drop(columns=["SANGER_MODEL_ID", "ModelID"])
-    drug_targets = target_cell_line_merge.groupby('DRUG_ID', as_index=False)
+    drug_targets = (target_cell_line_merge.groupby('DRUG_ID', as_index=False).first())
+
     return drug_targets
 
 # Return X/y arrays for train, validation, and test for one fold.
