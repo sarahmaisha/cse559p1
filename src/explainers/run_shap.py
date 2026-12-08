@@ -7,7 +7,7 @@ import time
 
 from config import DATA, RESULTS
 from gnn.checkpoint import load_checkpoint
-from gnn.data import prepare_fold, load_tables, get_drug_rows, prepare_fold, standardize, get_drug_targets
+from gnn.data import prepare_fold, load_tables, get_drug_rows, prepare_fold, standardize, get_drug_targets, get_all_training_data
 from gnn.run_gnn import FOLDS_FILE, MODEL_DIR
 from gnn.metrics import precision_recall_f
 
@@ -47,7 +47,7 @@ def run_shap(model_directory: Path=MODEL_DIR):
         # Get the SHAP rankings
         all_ranking_hits, rankings = run_shap_for_drug(model_directory, drug_id, drug_targets, genes)
 
-        if len(all_ranking_hits) > 0:
+        if all_ranking_hits is not None:
             # Calculate hits and metrics
             all_hits = [
                 [sum(genes[gene_idx] in drug_targets for gene_idx in row[:k])for k in K_VALUES] for row in all_ranking_hits]
@@ -112,40 +112,39 @@ def run_shap_for_drug(model_directory, drug, targets, genes) -> np.array:
     """
 
     device = ("cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "cpu")
+    expr, responses, _ = load_tables(DATA, FOLDS_FILE)
+    X, y = get_all_training_data(drug, expr, responses)
+    X = X.to(device)
+    y = y.to(device)
 
-    expr, responses, folds = load_tables(DATA, FOLDS_FILE)
-    df = get_drug_rows(drug, responses, folds)
+    try:
+        # See if a model exists
+        model, _, _, _ = load_checkpoint(model_directory / f"{drug}_all_data.pt")
+        model = model.to(device)
+    except Exception as e:
+        return None, None
 
+    global MODEL_TYPE
+    MODEL_TYPE = type(model).__name__
+
+    # We only need the standardized X
+    X, _, _, _ = standardize(X, X)
+    gene_explainer = GeneGradientExplainer(model, X)
+
+    # Get the rankings for our entire dataset
+    rankings = gene_explainer.get_top_k(X, len(genes))
     all_hits = []
-    for fold in sorted(df["fold"].unique()):
-        X_outer_tr, y_outer_tr, X_te, y_te = prepare_fold(drug, fold, expr, responses, folds)
-        X_outer_tr = X_outer_tr.to(device)
-        y_outer_tr = y_outer_tr.to(device)
-        X_te = X_te.to(device)
-        y_te = y_te.to(device)
-
-        try:
-            model, _, _ = load_checkpoint(model_directory / f"{drug}_fold{fold}.pt")
-            model = model.to(device)
-        except Exception as e:
-            continue
-
-        global MODEL_TYPE
-        MODEL_TYPE = type(model).__name__
-        X_train, X_test, _, _ = standardize(X_outer_tr, X_te)
-        gene_explainer = GeneGradientExplainer(model, X_train)
-        rankings = gene_explainer.get_top_k(X_test, len(genes))
-        for row in rankings:
-            # Get all top k, then narrow down to 10,25,50
-            hits_array = []
-            for k in K_VALUES:
-                hits = 0
-                top_k_genes = row[:k]
-                for top_gene in top_k_genes:
-                    if genes[top_gene] in targets:
-                        hits += 1
-                hits_array.append(hits)
-            all_hits.append(hits_array)
+    for row in rankings:
+        # Get all top k, then narrow down to 10,25,50
+        hits_array = []
+        for k in K_VALUES:
+            hits = 0
+            top_k_genes = row[:k]
+            for top_gene in top_k_genes:
+                if genes[top_gene] in targets:
+                    hits += 1
+            hits_array.append(hits)
+        all_hits.append(hits_array)
 
     return np.array(all_hits), rankings
 

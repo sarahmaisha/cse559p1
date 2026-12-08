@@ -6,7 +6,7 @@ from pathlib import Path
 
 from config import DATA, RESULTS
 from gnn.checkpoint import load_checkpoint
-from gnn.data import prepare_fold, load_tables, get_drug_rows, prepare_fold, standardize, get_drug_targets
+from gnn.data import load_tables, get_drug_rows, standardize, get_drug_targets, get_all_training_data
 from gnn.run_gnn import FOLDS_FILE, MODEL_DIR
 from gnn.train import fit
 from gnn.metrics import precision_recall_f
@@ -102,66 +102,61 @@ def shap_shuffle_test(model_directory, drug, targets, genes, n_trials) -> np.arr
     returns: an array of length n_trials where each element is itself the the number of top-k hits for every cell line, for each k
     in K_VALUES. Thus the shape of the return value is (n_trials, n_samples, len(K_VALUES))
     """
-    found_model = False
     device = ("cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "cpu")
 
     expr, responses, folds = load_tables(DATA, FOLDS_FILE)
-    df = get_drug_rows(drug, responses, folds)
 
     res = []
 
+    expr, responses, _ = load_tables(DATA, FOLDS_FILE)
+    X, y = get_all_training_data(drug, expr, responses)
+    X = X.to(device)
+    y = y.to(device)
+
+    try:
+        # See if a model exists
+        model, fit_params, epochs, _ = load_checkpoint(model_directory / f"{drug}_all_data.pt")
+        model = model.to(device)
+    except Exception as e:
+        return None
+
+    global MODEL_TYPE
+    MODEL_TYPE = type(model).__name__
+
+    # We only need the standardized X
+    X, _, _, _ = standardize(X, X)
+
     for i in range(n_trials):
-        df['ln_ic50'] = df['ln_ic50'].sample(frac=1, random_state=i).reset_index(drop=True)
+        g = torch.Generator()
+        g.manual_seed(i)
+        idx = torch.randperm(y.size(0), generator=g)
+        y = y[idx]
 
         shuffle_results = []
 
-        for fold in sorted(df["fold"].unique()):
-            X_outer_tr, y_outer_tr, X_te, y_te = prepare_fold(drug, fold, expr, responses, folds)
-            X_outer_tr = X_outer_tr.to(device)
-            y_outer_tr = y_outer_tr.to(device)
-            X_te = X_te.to(device)
-            y_te = y_te.to(device)
+        # Reset the weights only
+        model.apply(reset_weights)
 
-            try:
-                model, fit_params, ckpt = load_checkpoint(model_directory / f"{drug}_fold{fold}.pt")
-                model = model.to(device)
-            except Exception as e:
-                continue
+        # Retrain the model
+        retrained_model, _ = fit(model, X_tr=X, y_tr=y, epochs=epochs, **fit_params)
+        gene_explainer = GeneGradientExplainer(retrained_model, X)
+        rankings = gene_explainer.get_top_k(X, len(genes))
 
-            global MODEL_TYPE
-            MODEL_TYPE = type(model).__name__
-            found_model = True
+        for row in rankings:
+            hits_array = []
+            for k in K_VALUES:
+                hits = 0
+                top_k_genes = row[:k]
+                for top_gene in top_k_genes:
+                    if genes[top_gene] in targets:
+                        hits += 1
+                hits_array.append(hits)
+            shuffle_results.append(hits_array)
+    res.append(np.array(shuffle_results))
 
-            # Reset the weights only
-            model.apply(reset_weights)
-            X_train, X_test, _, _ = standardize(X_outer_tr, X_te)
-            # Retrain the model
-            retrained_model, _ = fit(model, X_tr=X_train, y_tr=y_outer_tr, **fit_params)
-            gene_explainer = GeneGradientExplainer(retrained_model, X_train)
-            rankings = gene_explainer.get_top_k(X_test, len(genes))
+    res = np.stack(res, axis=0)
+    return res
 
-            for row in rankings:
-                hits_array = []
-
-                for k in K_VALUES:
-                    hits = 0
-                    top_k_genes = row[:k]
-
-                    for top_gene in top_k_genes:
-                        if genes[top_gene] in targets:
-                            hits += 1
-
-                    hits_array.append(hits)
-
-                shuffle_results.append(hits_array)
-
-        res.append(np.array(shuffle_results))
-
-    if found_model:
-        res = np.stack(res, axis=0)
-        return res
-
-    return None
 
 def calculate_enrichment(results_directory):
 

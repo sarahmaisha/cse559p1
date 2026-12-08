@@ -35,9 +35,10 @@ def load_checkpoint(path):
     model = GeneGCN(sd_["edge_index"], sd_["edge_weight"],
                     n_genes=len(ckpt["genes"]), **config)
     fit_params = ckpt.get("fit_params")
+    epochs = ckpt["epochs"]
     model.load_state_dict(sd_)
     model.eval()
-    return model, fit_params, ckpt
+    return model, fit_params, epochs, ckpt
 
 if __name__ == "__main__":
     import numpy as np
