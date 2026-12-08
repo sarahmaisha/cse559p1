@@ -37,7 +37,7 @@ def run_shap_on_shuffled_data(model_directory: Path=MODEL_DIR):
         *(f"Mean_Top_{k}_Hits_Across_{num_shuffles}_Shuffles" for k in K_VALUES),
         *(metric for k in K_VALUES for metric in (f'Mean_Precision@{k}_Across_{num_shuffles}_Shuffles',
                                                   f'Mean_Recall@{k}_Across_{num_shuffles}_Shuffles',
-                                                  f'Mean_F-score@{k}_Across_{num_shuffles}_Shuffles'))
+                                                  f'Mean_F_score@{k}_Across_{num_shuffles}_Shuffles'))
         ]
     results = pd.DataFrame(columns=cols)
 
@@ -79,7 +79,7 @@ def run_shap_on_shuffled_data(model_directory: Path=MODEL_DIR):
                         for metric_name, metric_val in [
                             (f'Mean_Precision@{k}_Across_{num_shuffles}_Shuffles', mean_precision[index]),
                             (f'Mean_Recall@{k}_Across_{num_shuffles}_Shuffles', mean_recall[index]),
-                            (f'Mean_F-score@{k}_Across_{num_shuffles}_Shuffles', mean_f_score[index]),
+                            (f'Mean_F_score@{k}_Across_{num_shuffles}_Shuffles', mean_f_score[index]),
                         ]
                     },
                 }
