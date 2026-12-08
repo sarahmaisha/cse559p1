@@ -42,7 +42,7 @@ def run_shap(model_directory: Path=MODEL_DIR):
         drug_id = drug_row.DRUG_ID
 
         # For this drug, get the targets
-        drug_targets = [target.split()[0].strip()for target in drug_row.MAPPED_TARGET.split(",")if target.strip()]
+        drug_targets = [target.split()[0].strip()for target in drug_row.MAPPED_TARGET.split(",") if target.strip()]
 
         # Get the SHAP rankings
         all_hits, rankings = run_shap_for_drug(model_directory, drug_id, drug_targets, genes)

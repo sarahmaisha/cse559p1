@@ -4,9 +4,11 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from config import DATA, SEED
+from config import DATA, SEED, FOLDS
 
-FOLDER = DATA
+CELL_LINE_FOLDER = DATA / "cell_lines"
+RESPONSE_FOLDER = DATA / "drug_responses"
+DRUGS_FOLDER = DATA / "drugs"
 N_FOLDS = 5
 
 # Preliminary control subset (proposal classes), all with targets already in the current gene panel.
@@ -34,15 +36,15 @@ def make_folds(responses, seed=SEED, n_folds=N_FOLDS):
     return folds
 
 def main():
-    raw = pd.read_csv(FOLDER / "ResponseCellLineMerge.csv")
-    expr_ids = set(pd.read_csv(FOLDER / "CellLinesLandmarkGenes.csv", usecols=[0]).iloc[:, 0])
+    raw = pd.read_csv(RESPONSE_FOLDER / "ResponseCellLineMerge.csv")
+    expr_ids = set(pd.read_csv(CELL_LINE_FOLDER / "CellLinesLandmarkGenes.csv", usecols=[0]).iloc[:, 0])
 
     responses = make_responses(raw)
 
     # folds = make_folds(responses)
 
     # replace ^^ with fold assignments
-    folds = pd.read_csv(FOLDER.parent / "fold_assignments.csv").rename(columns={"DRUG_ID": "drug", "ModelID": "cell_line"})
+    folds = pd.read_csv(FOLDS / "fold_assignments.csv").rename(columns={"DRUG_ID": "drug", "ModelID": "cell_line"})
 
 
     # sanity checks
@@ -52,10 +54,10 @@ def main():
     print("control drugs found:", CONTROLS["drug"].isin(responses["drug"]).sum(), "of", len(CONTROLS))
     print(folds.drop_duplicates("cell_line")["fold"].value_counts().sort_index().to_dict())
 
-    responses.to_csv(FOLDER / "responses.csv", index=False)
-    folds.to_csv(FOLDER / "fold_assignments_team.csv", index=False)
-    CONTROLS.to_csv(FOLDER / "drug_list.csv", index=False)
-    print("wrote responses.csv, fold_assignments_team.csv, drug_list.csv to", FOLDER)
+    responses.to_csv(RESPONSE_FOLDER / "responses.csv", index=False)
+    folds.to_csv(FOLDS / "fold_assignments_team.csv", index=False)
+    CONTROLS.to_csv(DRUGS_FOLDER / "drug_list_preliminary_controls.csv", index=False)
+    print("wrote responses.csv, fold_assignments_team.csv, drug_list.csv")
 
 if __name__ == "__main__":
     main()

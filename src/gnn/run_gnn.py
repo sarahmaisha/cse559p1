@@ -25,22 +25,16 @@ OUT = Path("results/gnn_predictions")
 # Hyperparameters to tune during nested cross-validation
 param_grid = [
     ({"emb": 8,  "hidden": 8,  "dropout": 0.2, "edge_weight_threshold": 0.75, "skip": True},  {"lr": 1e-3, "weight_decay": 1e-4, "patience": 10}),
-    # ({"emb": 8,  "hidden": 16, "dropout": 0.3, "edge_weight_threshold": 0.75, "skip": True},  {"lr": 1e-3, "weight_decay": 1e-4, "patience": 10}),
-    # ({"emb": 8,  "hidden": 16, "dropout": 0.3, "edge_weight_threshold": 0.75, "skip": False}, {"lr": 1e-3, "weight_decay": 1e-4, "patience": 10}),   # NEW: same as row above, without skip
-    # ({"emb": 12, "hidden": 16, "dropout": 0.4, "edge_weight_threshold": 0.75, "skip": True},  {"lr": 1e-3, "weight_decay": 1e-4, "patience": 10}),
-    # ({"emb": 16, "hidden": 16, "dropout": 0.3, "edge_weight_threshold": 0.75, "skip": True},  {"lr": 1e-3, "weight_decay": 1e-4, "patience": 10}),
-    # ({"emb": 16, "hidden": 32, "dropout": 0.4, "edge_weight_threshold": 0.75, "skip": True},  {"lr": 1e-3, "weight_decay": 1e-4, "patience": 10}),
-    # ({"emb": 8,  "hidden": 16, "dropout": 0.3, "edge_weight_threshold": 0.75, "skip": True},  {"lr": 5e-4, "weight_decay": 1e-4, "patience": 10}),
-    # ({"emb": 8,  "hidden": 16, "dropout": 0.3, "edge_weight_threshold": 0.75, "skip": True},  {"lr": 5e-3, "weight_decay": 1e-4, "patience": 10}),
-    # ({"emb": 8,  "hidden": 16, "dropout": 0.3, "edge_weight_threshold": 0.75, "skip": True},  {"lr": 1e-3, "weight_decay": 1e-3, "patience": 10}),
-    # ({"emb": 8,  "hidden": 16, "dropout": 0.3, "edge_weight_threshold": 0.75, "skip": True},  {"lr": 1e-3, "weight_decay": 1e-5, "patience": 10}),
+    ({"emb": 8,  "hidden": 16, "dropout": 0.3, "edge_weight_threshold": 0.75, "skip": True},  {"lr": 1e-3, "weight_decay": 1e-4, "patience": 10}),
+    ({"emb": 8,  "hidden": 16, "dropout": 0.3, "edge_weight_threshold": 0.75, "skip": False}, {"lr": 1e-3, "weight_decay": 1e-4, "patience": 10}),   # NEW: same as row above, without skip
+    ({"emb": 16, "hidden": 16, "dropout": 0.3, "edge_weight_threshold": 0.75, "skip": True},  {"lr": 1e-3, "weight_decay": 1e-4, "patience": 10}),
+    ({"emb": 8,  "hidden": 16, "dropout": 0.3, "edge_weight_threshold": 0.75, "skip": True},  {"lr": 5e-4, "weight_decay": 1e-4, "patience": 10}),
+    ({"emb": 16,  "hidden": 16, "dropout": 0.3, "edge_weight_threshold": 0.75, "skip": True},  {"lr": 1e-3, "weight_decay": 1e-5, "patience": 10}),
 
-    # ({"emb": 8,  "hidden": 8,  "dropout": 0.2, "edge_weight_threshold": 0.0, "skip": True},  {"lr": 1e-3, "weight_decay": 1e-4, "patience": 10}),
-    # ({"emb": 8,  "hidden": 16, "dropout": 0.3, "edge_weight_threshold": 0.1, "skip": True},  {"lr": 1e-3, "weight_decay": 1e-4, "patience": 10}),
-    # ({"emb": 12, "hidden": 16, "dropout": 0.4, "edge_weight_threshold": 0.3, "skip": True},  {"lr": 1e-3, "weight_decay": 1e-4, "patience": 10}),
-    # ({"emb": 16, "hidden": 16, "dropout": 0.3, "edge_weight_threshold": 0.5, "skip": True},  {"lr": 1e-3, "weight_decay": 1e-4, "patience": 10}),
-    # ({"emb": 16, "hidden": 32, "dropout": 0.4, "edge_weight_threshold": 0.7, "skip": True},  {"lr": 1e-3, "weight_decay": 1e-4, "patience": 10}),
-    # ({"emb": 8,  "hidden": 16, "dropout": 0.3, "edge_weight_threshold": 0.9, "skip": True},  {"lr": 5e-4, "weight_decay": 1e-4, "patience": 10}),
+    ({"emb": 8,  "hidden": 8,  "dropout": 0.2, "edge_weight_threshold": 0.0, "skip": True},  {"lr": 1e-3, "weight_decay": 1e-4, "patience": 10}),
+    ({"emb": 8,  "hidden": 16, "dropout": 0.3, "edge_weight_threshold": 0.1, "skip": True},  {"lr": 1e-3, "weight_decay": 1e-4, "patience": 10}),
+    ({"emb": 16, "hidden": 32, "dropout": 0.4, "edge_weight_threshold": 0.7, "skip": True},  {"lr": 1e-3, "weight_decay": 1e-4, "patience": 10}),
+    ({"emb": 8,  "hidden": 16, "dropout": 0.3, "edge_weight_threshold": 0.9, "skip": True},  {"lr": 5e-4, "weight_decay": 1e-4, "patience": 10}),
 ]
 
 def main():
@@ -49,7 +43,7 @@ def main():
     edge_index, edge_weight = build_edge_index(load_edges(DATA / "interactions" / "interaction_edges.json", idx))
     edge_weight = edge_weight / EDGE_SCALE
     expr, responses, folds = load_tables(DATA, FOLDS_FILE)
-    drugs = pd.read_csv(DATA / "drugs" /"drug_list_preliminary_controls.csv")["drug"].to_list()
+    drugs = pd.read_csv(DATA / "drug_responses" /"responses.csv")["drug"].to_list()
 
     parts = []
 
@@ -59,6 +53,7 @@ def main():
     # drugs = pd.read_csv(DATA / "drug_list.csv")["drug"].to_list()[:1]
 
     for drug in drugs:
+        print("Training models for drug", drug)
         df = get_drug_rows(drug, responses, folds)
         for fold in sorted(df["fold"].unique()):
             t0 = time.time()
