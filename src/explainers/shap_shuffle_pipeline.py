@@ -138,7 +138,7 @@ def shap_shuffle_test(model_directory, drug, targets, genes, n_trials) -> np.arr
             # Retrain the model
             retrained_model, _ = fit(model, X_tr=X_train, y_tr=y_outer_tr, **fit_params)
             gene_explainer = GeneGradientExplainer(retrained_model, X_train)
-            rankings = gene_explainer.get_top_k(X_test, max(K_VALUES))
+            rankings = gene_explainer.get_top_k(X_test, len(genes))
 
             for row in rankings:
                 hits_array = []

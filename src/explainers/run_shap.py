@@ -45,12 +45,12 @@ def run_shap(model_directory: Path=MODEL_DIR):
         drug_targets = drug_row.MAPPED_TARGET.split(",")
 
         # Get the SHAP rankings
-        all_rankings = run_shap_for_drug(model_directory, drug_id, drug_targets, genes)
+        all_ranking_hits, rankings = run_shap_for_drug(model_directory, drug_id, drug_targets, genes)
 
-        if len(all_rankings) > 0:
+        if len(all_ranking_hits) > 0:
             # Calculate hits and metrics
             all_hits = [
-                [sum(genes[gene_idx] in drug_targets for gene_idx in row[:k])for k in K_VALUES] for row in all_rankings]
+                [sum(genes[gene_idx] in drug_targets for gene_idx in row[:k])for k in K_VALUES] for row in all_ranking_hits]
 
             all_scores = [
                 [
@@ -91,8 +91,8 @@ def run_shap(model_directory: Path=MODEL_DIR):
             folder_path = RESULTS / f"{MODEL_TYPE}_target_predictions"
             os.makedirs(folder_path, exist_ok=True)
 
-            # Save individual cell line top-k genes
-            np.save(folder_path / f"{drug_id}_top_k.npy", all_rankings)
+            # Save individual cell line rankings
+            np.save(folder_path / f"{drug_id}_rankings.npy", rankings)
 
             # Save aggregated results
             results = pd.concat([results, pd.DataFrame([entries[-1]])],ignore_index=True)
@@ -134,7 +134,7 @@ def run_shap_for_drug(model_directory, drug, targets, genes) -> np.array:
         MODEL_TYPE = type(model).__name__
         X_train, X_test, _, _ = standardize(X_outer_tr, X_te)
         gene_explainer = GeneGradientExplainer(model, X_train)
-        rankings = gene_explainer.get_top_k(X_test, max(K_VALUES))
+        rankings = gene_explainer.get_top_k(X_test, len(genes))
         for row in rankings:
             # Get all top k, then narrow down to 10,25,50
             hits_array = []
@@ -147,7 +147,7 @@ def run_shap_for_drug(model_directory, drug, targets, genes) -> np.array:
                 hits_array.append(hits)
             all_hits.append(hits_array)
 
-    return np.array(all_hits)
+    return np.array(all_hits), rankings
 
 if __name__ == "__main__":
     start = time.perf_counter()
