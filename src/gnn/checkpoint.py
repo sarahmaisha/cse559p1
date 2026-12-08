@@ -4,11 +4,12 @@ from .model import GeneGCN
 
 # Save configuration of model
 # model_config = GeneGCN constructor settings (emb, hidden, ...), not the learned weights (those are in state_dict)
-def save_checkpoint(path, model, model_config, fit_params, genes, mu, sd, drug, fold, seed):
+def save_checkpoint(path, model, model_config, fit_params, epochs, genes, mu, sd, drug, fold, seed):
     torch.save({
         "state_dict": model.state_dict(),
         "model_config": model_config,
         "fit_params": fit_params,
+        "epochs": epochs,
         "genes": genes,
         "mu": torch.tensor(mu, dtype=torch.float32),
         "sd": torch.tensor(sd, dtype=torch.float32),

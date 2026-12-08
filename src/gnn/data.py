@@ -76,6 +76,19 @@ def prepare_fold(drug, fold, expr, responses, folds, val_frac=0.2, seed=0) -> li
     tensors = to_tensors(X_tr, y_tr, X_te, y_te)
     return tensors
 
+def merge_with_expr(df, expr):
+    # row i = df's cell line i
+    X = expr.loc[df["cell_line"]].to_numpy()
+    # item i = df's cell line i
+    y = df["ln_ic50"].to_numpy()
+
+    return X, y
+
+def get_all_training_data(drug, expr, responses):
+    df = get_drug_rows(drug, responses, folds)
+    X_tr, y_tr = merge_with_expr(df, expr)
+    return to_tensors(X_tr, y_tr)
+
 if __name__ == "__main__":
     expr, responses, folds = load_tables("data/fake")
     print(expr.shape)          # expect (400, 200)
