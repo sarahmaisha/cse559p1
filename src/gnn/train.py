@@ -35,7 +35,7 @@ def evaluate(model, X, y):
     return loss.item()
 
 # train with early stopping on validation loss
-def fit(model, X_tr, y_tr, X_val, y_val, lr=1e-3, weight_decay=1e-4,
+def fit(model, X_tr, y_tr, X_val=None, y_val=None, lr=1e-3, weight_decay=1e-4,
         max_epochs=200, patience=10, batch_size=32, verbose=False):
     optimizer = torch.optim.Adam(model.parameters(), lr=lr, weight_decay=weight_decay)
     best_val = float("inf")

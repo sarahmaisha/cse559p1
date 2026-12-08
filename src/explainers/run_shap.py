@@ -3,6 +3,7 @@ import numpy as np
 import os
 import torch
 from pathlib import Path
+import time
 
 from config import DATA, RESULTS
 from gnn.checkpoint import load_checkpoint
@@ -31,8 +32,9 @@ def run_shap(model_directory: Path=MODEL_DIR):
     cols = [
         'Drug_ID',
         'Num_Targets',
-        *(f"Top_{k}_Hits" for k in K_VALUES),
-        *(metric for k in K_VALUES for metric in (f'Precision@{k}', f'Recall@{k}', f'F-score@{k}'))
+        'Num_Cell_Lines',
+        *(f"Mean_Top_{k}_Hits" for k in K_VALUES),
+        *(metric for k in K_VALUES for metric in (f'Mean_Precision@{k}', f'Mean_Recall@{k}', f'Mean_F_score@{k}'))
     ]
     results = pd.DataFrame(columns=cols)
     entries = []
@@ -42,40 +44,59 @@ def run_shap(model_directory: Path=MODEL_DIR):
         # For this drug, get the targets
         drug_targets = drug_row.MAPPED_TARGET.split(",")
 
-        # Get the total number of SHAP hits for top-k features for k = 25,50,100
-        all_hits = run_shap_for_drug(model_directory, drug_id, drug_targets, genes)
-        all_scores = [[precision_recall_f(num_hits, k - num_hits, len(drug_targets) - num_hits)for k, num_hits in zip(K_VALUES, hits)]for hits in all_hits]
+        # Get the SHAP rankings
+        all_rankings = run_shap_for_drug(model_directory, drug_id, drug_targets, genes)
 
-        mean_hits = np.mean(all_hits, axis=0)
-        mean_precision = np.mean([[score[0] for score in scores] for scores in all_scores], axis=0)
-        mean_recall = np.mean([[score[1] for score in scores] for scores in all_scores], axis=0)
-        mean_f_score = np.mean([[score[2] for score in scores] for scores in all_scores], axis=0)
+        if len(all_rankings) > 0:
+            # Calculate hits and metrics
+            all_hits = [
+                [sum(genes[gene_idx] in drug_targets for gene_idx in row[:k])for k in K_VALUES] for row in all_rankings]
 
-        entries.append(
-            {
-                'Drug_ID': drug_id,
-                'Num_Cell_Lines': len(all_hits),
-                'Num_Targets': len(drug_targets),
-                **{
-                    f'Mean_Top_{k}_Hits': mean_hits[index]
-                    for index, k in enumerate(K_VALUES)
-                },
-                **{
-                    metric_name: metric_val
-                    for index, k in enumerate(K_VALUES)
-                    for metric_name, metric_val in [
-                        (f'Mean_Precision@{k}', mean_precision[index]),
-                        (f'Mean_Recall@{k}', mean_recall[index]),
-                        (f'Mean_F-score@{k}', mean_f_score[index]),
-                    ]
-                },
-            }
-        )
+            all_scores = [
+                [
+                    precision_recall_f(
+                        num_hits, k - num_hits, len(drug_targets) - num_hits
+                    )
+                    for k, num_hits in zip(K_VALUES, hits)
+                ]
+                for hits in all_hits
+            ]
 
-        results = pd.concat([results, pd.DataFrame(entries)], ignore_index=True)
-        folder_path = RESULTS / f"{MODEL_TYPE}_target_predictions"
-        os.makedirs(folder_path, exist_ok=True)
-        results.to_csv(folder_path / "target_predictions.csv",index=False)
+            mean_hits = np.mean(all_hits, axis=0)
+            mean_precision = np.mean([[score[0] for score in scores] for scores in all_scores], axis=0)
+            mean_recall = np.mean([[score[1] for score in scores] for scores in all_scores], axis=0)
+            mean_f_score = np.mean([[score[2] for score in scores] for scores in all_scores], axis=0)
+
+            entries.append(
+                {
+                    'Drug_ID': drug_id,
+                    'Num_Cell_Lines': len(all_hits),
+                    'Num_Targets': len(drug_targets),
+                    **{
+                        f'Mean_Top_{k}_Hits': mean_hits[index]
+                        for index, k in enumerate(K_VALUES)
+                    },
+                    **{
+                        metric_name: metric_val
+                        for index, k in enumerate(K_VALUES)
+                        for metric_name, metric_val in [
+                            (f'Mean_Precision@{k}', mean_precision[index]),
+                            (f'Mean_Recall@{k}', mean_recall[index]),
+                            (f'Mean_F_score@{k}', mean_f_score[index]),
+                        ]
+                    },
+                }
+            )
+
+            folder_path = RESULTS / f"{MODEL_TYPE}_target_predictions"
+            os.makedirs(folder_path, exist_ok=True)
+
+            # Save individual cell line top-k genes
+            np.save(folder_path / f"{drug_id}_top_k.npy", all_rankings)
+
+            # Save aggregated results
+            results = pd.concat([results, pd.DataFrame([entries[-1]])],ignore_index=True)
+            results.to_csv(folder_path / "target_predictions.csv", index=False)
 
 def run_shap_for_drug(model_directory, drug, targets, genes) -> np.array:
     """
@@ -103,9 +124,9 @@ def run_shap_for_drug(model_directory, drug, targets, genes) -> np.array:
         X_te = X_te.to(device)
         y_te = y_te.to(device)
 
-
         try:
             model, _, _ = load_checkpoint(model_directory / f"{drug}_fold{fold}.pt")
+            model = model.to(device)
         except Exception as e:
             continue
 
@@ -114,9 +135,8 @@ def run_shap_for_drug(model_directory, drug, targets, genes) -> np.array:
         X_train, X_test, _, _ = standardize(X_outer_tr, X_te)
         gene_explainer = GeneGradientExplainer(model, X_train)
         rankings = gene_explainer.get_top_k(X_test, max(K_VALUES))
-
         for row in rankings:
-            # Get all top k, then narrow down to 25, 50, 100
+            # Get all top k, then narrow down to 10,25,50
             hits_array = []
             for k in K_VALUES:
                 hits = 0
@@ -130,7 +150,10 @@ def run_shap_for_drug(model_directory, drug, targets, genes) -> np.array:
     return np.array(all_hits)
 
 if __name__ == "__main__":
+    start = time.perf_counter()
     run_shap()
+    end = time.perf_counter()
+    print(f"Elapsed time: {end - start:.4f} seconds")
 
 
 

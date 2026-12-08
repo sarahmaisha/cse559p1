@@ -66,9 +66,10 @@ class GeneShapExplainer:
 
         assert X_test.shape[1] >= k, "Invalid input, k must be at most the number of genes."
 
-        shap_values = self.get_shap_values(X_test)
+        shap_values = np.squeeze(self.get_shap_values(X_test.to(self.device)), axis=-1)
+        abs_shap_values = np.abs(shap_values)
 
-        indices = np.argpartition(shap_values, kth=-k, axis=1)[:, -k:]
+        indices = np.argsort(abs_shap_values, axis=1)[:, -k:][:, ::-1]
 
         return indices
 

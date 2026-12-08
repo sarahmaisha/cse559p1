@@ -26,20 +26,15 @@ class GeneGradientExplainer:
 
     def get_top_k(self, X_test: torch.Tensor, k):
         """
-        Gets the top-k genes for ln_ic50 predictions, are based on absolute value. If multiple samples
-        are given in X_test, takes the mean absolute Shapley value of each gene before ranking.
+        Gets the top-k genes for ln_ic50 predictions, are based on absolute value.
         """
 
         assert X_test.shape[-1] >= k, "Invalid input, k must be at most the number of genes."
 
-        if X_test.dim() < 2:
-            X_test = X_test.unsqueeze(0)
-
         shap_values = np.squeeze(self.get_shap_values(X_test.to(self.device)), axis=-1)
-        mean_shap_values = np.mean(np.abs(shap_values), axis=0)
+        abs_shap_values = np.abs(shap_values)
 
-        indices = np.argpartition(mean_shap_values, -k)[-k:]
-
+        indices = np.argpartition(abs_shap_values, -k, axis=1)[:, -k:]
         return indices
 
 
