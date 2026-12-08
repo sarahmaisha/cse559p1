@@ -42,16 +42,11 @@ def run_shap(model_directory: Path=MODEL_DIR):
         drug_id = drug_row.DRUG_ID
 
         # For this drug, get the targets
-        drug_targets = drug_row.MAPPED_TARGET.split(",")
+        drug_targets = [target.split()[0].strip()for target in drug_row.MAPPED_TARGET.split(",")if target.strip()]
 
         # Get the SHAP rankings
-        all_ranking_hits, rankings = run_shap_for_drug(model_directory, drug_id, drug_targets, genes)
-
-        if all_ranking_hits is not None:
-            # Calculate hits and metrics
-            all_hits = [
-                [sum(genes[gene_idx] in drug_targets for gene_idx in row[:k])for k in K_VALUES] for row in all_ranking_hits]
-
+        all_hits, rankings = run_shap_for_drug(model_directory, drug_id, drug_targets, genes)
+        if all_hits is not None:
             all_scores = [
                 [
                     precision_recall_f(
@@ -92,6 +87,7 @@ def run_shap(model_directory: Path=MODEL_DIR):
             os.makedirs(folder_path, exist_ok=True)
 
             # Save individual cell line rankings
+            rankings = [[genes[idx] for idx in row] for row in rankings]
             np.save(folder_path / f"{drug_id}_rankings.npy", rankings)
 
             # Save aggregated results
@@ -112,8 +108,8 @@ def run_shap_for_drug(model_directory, drug, targets, genes) -> np.array:
     """
 
     device = ("cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "cpu")
-    expr, responses, _ = load_tables(DATA, FOLDS_FILE)
-    X, y = get_all_training_data(drug, expr, responses)
+    expr, responses, folds = load_tables(DATA, FOLDS_FILE)
+    X, y = get_all_training_data(drug, expr, responses, folds)
     X = X.to(device)
     y = y.to(device)
 
@@ -134,18 +130,13 @@ def run_shap_for_drug(model_directory, drug, targets, genes) -> np.array:
     # Get the rankings for our entire dataset
     rankings = gene_explainer.get_top_k(X, len(genes))
     all_hits = []
+    target_set = set(targets)
     for row in rankings:
-        # Get all top k, then narrow down to 10,25,50
-        hits_array = []
-        for k in K_VALUES:
-            hits = 0
-            top_k_genes = row[:k]
-            for top_gene in top_k_genes:
-                if genes[top_gene] in targets:
-                    hits += 1
-            hits_array.append(hits)
+        ranked_genes = [genes[idx] for idx in row]
+        target_ranks = [i + 1 for i, gene in enumerate(ranked_genes)if gene in target_set]
+        print("Target ranks:", target_ranks)
+        hits_array = [sum(gene in target_set for gene in ranked_genes[:k])for k in K_VALUES]
         all_hits.append(hits_array)
-
     return np.array(all_hits), rankings
 
 if __name__ == "__main__":

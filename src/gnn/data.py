@@ -84,8 +84,8 @@ def merge_with_expr(df, expr):
 
     return X, y
 
-def get_all_training_data(drug, expr, responses):
-    df = get_drug_rows(drug, responses, folds)
+def get_all_training_data(drug, expr, responses, folds):
+    df = get_drug_rows(drug, responses, folds, )
     X_tr, y_tr = merge_with_expr(df, expr)
     return to_tensors(X_tr, y_tr)
 

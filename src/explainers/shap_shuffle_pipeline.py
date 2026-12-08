@@ -1,6 +1,7 @@
 import pandas as pd
 import numpy as np
 import torch
+import time
 import os
 from pathlib import Path
 
@@ -33,7 +34,8 @@ def run_shap_on_shuffled_data(model_directory: Path=MODEL_DIR):
     cols = [
         'Drug_ID',
         'Num_Cell_Lines',
-        'Num_targets',
+        'Num_Shuffles',
+        'Num_Targets',
         *(f"Mean_Top_{k}_Hits_Across_{num_shuffles}_Shuffles" for k in K_VALUES),
         *(metric for k in K_VALUES for metric in (f'Mean_Precision@{k}_Across_{num_shuffles}_Shuffles',
                                                   f'Mean_Recall@{k}_Across_{num_shuffles}_Shuffles',
@@ -46,13 +48,12 @@ def run_shap_on_shuffled_data(model_directory: Path=MODEL_DIR):
         drug_id = drug_row.DRUG_ID
 
         # For this drug, get the targets
-        drug_targets = drug_row.MAPPED_TARGET.split(",")
+        drug_targets = [target.split()[0].strip()for target in drug_row.MAPPED_TARGET.split(",")if target.strip()]
 
-        # Get the total number of SHAP hits for top-k features for k = 25,50,100
+        # Get the total number of SHAP hits for top-k features for k = 10,25,50
         all_hits = shap_shuffle_test(model_directory, drug_id, drug_targets, genes, num_shuffles)
         # Shape: (num_shuffles, num_cell_lines, num_k_values)
         if all_hits is not None:
-
             all_scores = [[[precision_recall_f(num_hits,k - num_hits, len(drug_targets) - num_hits) for k, num_hits in zip(K_VALUES, hits)] for hits in shuffle] for shuffle in all_hits]
 
             """Average over shuffles, then cell lines. I do this because F-score is nonlinear. That is,
@@ -67,7 +68,8 @@ def run_shap_on_shuffled_data(model_directory: Path=MODEL_DIR):
             entries.append(
                 {
                     'Drug_ID': drug_id,
-                    'Num_Cell_Lines': len(all_hits),
+                    'Num_Cell_Lines': all_hits.shape[1],
+                    'Num_Shuffles': num_shuffles,
                     'Num_Targets': len(drug_targets),
                     **{
                         f'Mean_Top_{k}_Hits_Across_{num_shuffles}_Shuffles': mean_hits[index]
@@ -104,12 +106,9 @@ def shap_shuffle_test(model_directory, drug, targets, genes, n_trials) -> np.arr
     """
     device = ("cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "cpu")
 
-    expr, responses, folds = load_tables(DATA, FOLDS_FILE)
-
     res = []
-
-    expr, responses, _ = load_tables(DATA, FOLDS_FILE)
-    X, y = get_all_training_data(drug, expr, responses)
+    expr, responses, folds = load_tables(DATA, FOLDS_FILE)
+    X, y = get_all_training_data(drug, expr, responses, folds)
     X = X.to(device)
     y = y.to(device)
 
@@ -125,12 +124,13 @@ def shap_shuffle_test(model_directory, drug, targets, genes, n_trials) -> np.arr
 
     # We only need the standardized X
     X, _, _, _ = standardize(X, X)
+    y_original = y.clone()
 
     for i in range(n_trials):
-        g = torch.Generator()
+        g = torch.Generator(device=y_original.device)
         g.manual_seed(i)
-        idx = torch.randperm(y.size(0), generator=g)
-        y = y[idx]
+        idx = torch.randperm(y_original.size(0), generator=g, device=y_original.device)
+        y = y_original[idx]
 
         shuffle_results = []
 
@@ -138,21 +138,14 @@ def shap_shuffle_test(model_directory, drug, targets, genes, n_trials) -> np.arr
         model.apply(reset_weights)
 
         # Retrain the model
-        retrained_model, _ = fit(model, X_tr=X, y_tr=y, epochs=epochs, **fit_params)
+        retrained_model, _ = fit(model, X_tr=X, y_tr=y, max_epochs=epochs, **fit_params)
         gene_explainer = GeneGradientExplainer(retrained_model, X)
         rankings = gene_explainer.get_top_k(X, len(genes))
 
         for row in rankings:
-            hits_array = []
-            for k in K_VALUES:
-                hits = 0
-                top_k_genes = row[:k]
-                for top_gene in top_k_genes:
-                    if genes[top_gene] in targets:
-                        hits += 1
-                hits_array.append(hits)
+            hits_array = [sum(genes[idx] in targets for idx in row[:k]) for k in K_VALUES]
             shuffle_results.append(hits_array)
-    res.append(np.array(shuffle_results))
+        res.append(np.array(shuffle_results))
 
     res = np.stack(res, axis=0)
     return res
@@ -169,24 +162,24 @@ def calculate_enrichment(results_directory):
 
     entries = []
     for (_, real), (_, shuffled) in zip(real_shap_df.iterrows(),shuffled_shap_df.iterrows()):
-        num_shuffles = shuffled['Num_Shuffles']
+        num_shuffles = int(shuffled['Num_Shuffles'])
         entries.append(
             {
                 'Drug_ID': real['Drug_ID'],
-                'Num_targets': real['Num_Targets'],
+                'Num_Targets': real['Num_Targets'],
                 'Num_shuffles': num_shuffles,
                 **{
-                    f'Mean_Top_{k}_hits': real[f'Top_{k}_hits']
+                    f'Mean_Top_{k}_Hits': real[f'Mean_Top_{k}_Hits']
                     for k in K_VALUES
                 },
                 **{
-                    f'Mean_Top_{k}_hits_Across_{num_shuffles}_shuffles': shuffled[f'Mean_Top_{k}_hits_Across_{num_shuffles}_shuffles']
+                    f'Mean_Top_{k}_Hits_Across_{num_shuffles}_Shuffles': shuffled[f'Mean_Top_{k}_Hits_Across_{num_shuffles}_Shuffles']
                     for k in K_VALUES
                 },
                 **{
                     f'Enrichment@{k}': (
-                        real[f'Top_{k}_hits'] / shuffled[f'Mean_Top_{k}_hits_Across_{num_shuffles}_shuffles']
-                        if shuffled[f'Mean_Top_{k}_hits_Across_{num_shuffles}_shuffles'] != 0 else float('inf')
+                        real[f'Mean_Top_{k}_Hits'] / shuffled[f'Mean_Top_{k}_Hits_Across_{num_shuffles}_Shuffles']
+                        if shuffled[f'Mean_Top_{k}_Hits_Across_{num_shuffles}_Shuffles'] != 0 else float('inf')
                     )
                     for k in K_VALUES
                 },
@@ -198,6 +191,10 @@ def calculate_enrichment(results_directory):
 
 
 if __name__ == "__main__":
-    run_shap_on_shuffled_data()
+    # start = time.perf_counter()
+    # run_shap_on_shuffled_data()
+    # end = time.perf_counter()
+    # print(f"Elapsed time: {end - start:.4f} seconds")
+    calculate_enrichment(RESULTS / "GeneGCN_target_predictions")
 
 

@@ -28,13 +28,12 @@ class GeneGradientExplainer:
         """
         Gets the top-k genes for ln_ic50 predictions, are based on absolute value.
         """
+        assert X_test.shape[-1] >= k
 
-        assert X_test.shape[-1] >= k, "Invalid input, k must be at most the number of genes."
-
-        shap_values = np.squeeze(self.get_shap_values(X_test.to(self.device)), axis=-1)
+        shap_values = np.squeeze(self.get_shap_values(X_test.to(self.device)),axis=-1)
         abs_shap_values = np.abs(shap_values)
 
-        indices = np.argpartition(abs_shap_values, -k, axis=1)[:, -k:]
+        indices = np.argsort(abs_shap_values, axis=1)[:, -k:][:, ::-1]
         return indices
 
 

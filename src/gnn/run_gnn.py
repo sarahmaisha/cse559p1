@@ -16,30 +16,31 @@ from .train import fit, predict
 from .metrics import all_metrics
 from .checkpoint import save_checkpoint
 
-RUN_NAME = "gnn_real_v3_nested"
+RUN_NAME = "gnn"
 MODEL_DIR = PROJECT_ROOT / "results" / "models" / RUN_NAME
 EDGE_SCALE = 1000.0
+OUT = Path("results/gnn_predictions")
 
 
 # Hyperparameters to tune during nested cross-validation
 param_grid = [
     ({"emb": 8,  "hidden": 8,  "dropout": 0.2, "edge_weight_threshold": 0.75, "skip": True},  {"lr": 1e-3, "weight_decay": 1e-4, "patience": 10}),
-    ({"emb": 8,  "hidden": 16, "dropout": 0.3, "edge_weight_threshold": 0.75, "skip": True},  {"lr": 1e-3, "weight_decay": 1e-4, "patience": 10}),
-    ({"emb": 8,  "hidden": 16, "dropout": 0.3, "edge_weight_threshold": 0.75, "skip": False}, {"lr": 1e-3, "weight_decay": 1e-4, "patience": 10}),   # NEW: same as row above, without skip
-    ({"emb": 12, "hidden": 16, "dropout": 0.4, "edge_weight_threshold": 0.75, "skip": True},  {"lr": 1e-3, "weight_decay": 1e-4, "patience": 10}),
-    ({"emb": 16, "hidden": 16, "dropout": 0.3, "edge_weight_threshold": 0.75, "skip": True},  {"lr": 1e-3, "weight_decay": 1e-4, "patience": 10}),
-    ({"emb": 16, "hidden": 32, "dropout": 0.4, "edge_weight_threshold": 0.75, "skip": True},  {"lr": 1e-3, "weight_decay": 1e-4, "patience": 10}),
-    ({"emb": 8,  "hidden": 16, "dropout": 0.3, "edge_weight_threshold": 0.75, "skip": True},  {"lr": 5e-4, "weight_decay": 1e-4, "patience": 10}),
-    ({"emb": 8,  "hidden": 16, "dropout": 0.3, "edge_weight_threshold": 0.75, "skip": True},  {"lr": 5e-3, "weight_decay": 1e-4, "patience": 10}),
-    ({"emb": 8,  "hidden": 16, "dropout": 0.3, "edge_weight_threshold": 0.75, "skip": True},  {"lr": 1e-3, "weight_decay": 1e-3, "patience": 10}),
-    ({"emb": 8,  "hidden": 16, "dropout": 0.3, "edge_weight_threshold": 0.75, "skip": True},  {"lr": 1e-3, "weight_decay": 1e-5, "patience": 10}),
+    # ({"emb": 8,  "hidden": 16, "dropout": 0.3, "edge_weight_threshold": 0.75, "skip": True},  {"lr": 1e-3, "weight_decay": 1e-4, "patience": 10}),
+    # ({"emb": 8,  "hidden": 16, "dropout": 0.3, "edge_weight_threshold": 0.75, "skip": False}, {"lr": 1e-3, "weight_decay": 1e-4, "patience": 10}),   # NEW: same as row above, without skip
+    # ({"emb": 12, "hidden": 16, "dropout": 0.4, "edge_weight_threshold": 0.75, "skip": True},  {"lr": 1e-3, "weight_decay": 1e-4, "patience": 10}),
+    # ({"emb": 16, "hidden": 16, "dropout": 0.3, "edge_weight_threshold": 0.75, "skip": True},  {"lr": 1e-3, "weight_decay": 1e-4, "patience": 10}),
+    # ({"emb": 16, "hidden": 32, "dropout": 0.4, "edge_weight_threshold": 0.75, "skip": True},  {"lr": 1e-3, "weight_decay": 1e-4, "patience": 10}),
+    # ({"emb": 8,  "hidden": 16, "dropout": 0.3, "edge_weight_threshold": 0.75, "skip": True},  {"lr": 5e-4, "weight_decay": 1e-4, "patience": 10}),
+    # ({"emb": 8,  "hidden": 16, "dropout": 0.3, "edge_weight_threshold": 0.75, "skip": True},  {"lr": 5e-3, "weight_decay": 1e-4, "patience": 10}),
+    # ({"emb": 8,  "hidden": 16, "dropout": 0.3, "edge_weight_threshold": 0.75, "skip": True},  {"lr": 1e-3, "weight_decay": 1e-3, "patience": 10}),
+    # ({"emb": 8,  "hidden": 16, "dropout": 0.3, "edge_weight_threshold": 0.75, "skip": True},  {"lr": 1e-3, "weight_decay": 1e-5, "patience": 10}),
 
-    ({"emb": 8,  "hidden": 8,  "dropout": 0.2, "edge_weight_threshold": 0.0, "skip": True},  {"lr": 1e-3, "weight_decay": 1e-4, "patience": 10}),
-    ({"emb": 8,  "hidden": 16, "dropout": 0.3, "edge_weight_threshold": 0.1, "skip": True},  {"lr": 1e-3, "weight_decay": 1e-4, "patience": 10}),
-    ({"emb": 12, "hidden": 16, "dropout": 0.4, "edge_weight_threshold": 0.3, "skip": True},  {"lr": 1e-3, "weight_decay": 1e-4, "patience": 10}),
-    ({"emb": 16, "hidden": 16, "dropout": 0.3, "edge_weight_threshold": 0.5, "skip": True},  {"lr": 1e-3, "weight_decay": 1e-4, "patience": 10}),
-    ({"emb": 16, "hidden": 32, "dropout": 0.4, "edge_weight_threshold": 0.7, "skip": True},  {"lr": 1e-3, "weight_decay": 1e-4, "patience": 10}),
-    ({"emb": 8,  "hidden": 16, "dropout": 0.3, "edge_weight_threshold": 0.9, "skip": True},  {"lr": 5e-4, "weight_decay": 1e-4, "patience": 10}),
+    # ({"emb": 8,  "hidden": 8,  "dropout": 0.2, "edge_weight_threshold": 0.0, "skip": True},  {"lr": 1e-3, "weight_decay": 1e-4, "patience": 10}),
+    # ({"emb": 8,  "hidden": 16, "dropout": 0.3, "edge_weight_threshold": 0.1, "skip": True},  {"lr": 1e-3, "weight_decay": 1e-4, "patience": 10}),
+    # ({"emb": 12, "hidden": 16, "dropout": 0.4, "edge_weight_threshold": 0.3, "skip": True},  {"lr": 1e-3, "weight_decay": 1e-4, "patience": 10}),
+    # ({"emb": 16, "hidden": 16, "dropout": 0.3, "edge_weight_threshold": 0.5, "skip": True},  {"lr": 1e-3, "weight_decay": 1e-4, "patience": 10}),
+    # ({"emb": 16, "hidden": 32, "dropout": 0.4, "edge_weight_threshold": 0.7, "skip": True},  {"lr": 1e-3, "weight_decay": 1e-4, "patience": 10}),
+    # ({"emb": 8,  "hidden": 16, "dropout": 0.3, "edge_weight_threshold": 0.9, "skip": True},  {"lr": 5e-4, "weight_decay": 1e-4, "patience": 10}),
 ]
 
 def main():
@@ -142,17 +143,23 @@ def main():
             print(f"{drug} fold {fold}: n={len(y_te)}  rmse {m['rmse']:.3f}  r2 {m['r2']:.3f}  spearman {m['spearman']:.3f} time {time.time() - t0:.0f}s")
 
         # Finally, train a model on all available data
-        train_on_all_data(drug,expr,responses,edge_index,edge_weight,genes,device)
+        train_on_all_data(drug,expr,responses, folds, edge_index, edge_weight, genes, device)
 
     preds = pd.concat(parts, ignore_index=True)
     OUT.mkdir(parents=True, exist_ok=True)
     preds.to_csv(OUT / f"{RUN_NAME}.csv", index=False)
     print(f"saved {len(preds)} predictions to {OUT / f'{RUN_NAME}.csv'}")
 
-def train_on_all_data(drug, expr, responses, edge_index, edge_weight, genes, device):
-    X, y = get_all_training_data(drug, expr, responses)
+def train_on_all_data(drug, expr, responses, folds, edge_index, edge_weight, genes, device):
+    X, y = get_all_training_data(drug, expr, responses, folds)
     X = X.to(device)
     y = y.to(device)
+
+    best_score = math.inf
+    best_model_config = None
+    best_fit_params = None
+    best_epochs_for_params = None
+
     for model_config, fit_params in param_grid:
         # Prepare inner-folds
         print(f"Testing model config: {model_config} and learning config: {fit_params}")
@@ -190,9 +197,12 @@ def train_on_all_data(drug, expr, responses, edge_index, edge_weight, genes, dev
             best_fit_params = fit_params.copy()
             best_epochs_for_params = best_epochs.copy()
 
+
+    median_epochs = int(np.median(best_epochs_for_params)) + 1
+
     MODEL_DIR.mkdir(parents=True, exist_ok=True)
-    save_checkpoint(MODEL_DIR / f"{drug}_all_data_.pt", model, best_model_config, best_fit_params,
-                    best_epochs_for_params, genes, mu, sd, drug, -1, SEED)
+    save_checkpoint(MODEL_DIR / f"{drug}_all_data.pt", model, best_model_config, best_fit_params,
+                    median_epochs, genes, mu, sd, drug, -1, SEED)
 
 if __name__ == "__main__":
     main()
