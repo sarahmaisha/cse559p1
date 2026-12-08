@@ -2,6 +2,7 @@ import pandas as pd
 import numpy as np
 import os
 import torch
+import multiprocessing as mp
 from pathlib import Path
 import time
 
@@ -37,64 +38,75 @@ def run_shap(model_directory: Path=MODEL_DIR):
         *(metric for k in K_VALUES for metric in (f'Mean_Precision@{k}', f'Mean_Recall@{k}', f'Mean_F_score@{k}'))
     ]
     results = pd.DataFrame(columns=cols)
+
+    drugs = [(row.DRUG_ID, row.MAPPED_TARGET)for row in drug_targets_df.itertuples()]
+
+    num_gpus = torch.cuda.device_count()
+    print(f"Found {num_gpus} available")
+
+    # Split drugs to gpus evenly as possible
+    drug_groups = np.array_split(drugs, num_gpus)
+
+    ctx = mp.get_context("spawn")
+    with ctx.Pool(num_gpus) as pool:
+        results = pool.starmap(drug_worker, [(i, group.tolist(), model_directory, genes) for i, group in enumerate(drug_groups)])
+
     entries = []
-    for drug_row in drug_targets_df.itertuples():
-        drug_id = drug_row.DRUG_ID
+    for worker_entries in results:
+        entries.extend(worker_entries)
 
-        # For this drug, get the targets
-        drug_targets = [target.split()[0].strip()for target in drug_row.MAPPED_TARGET.split(",") if target.strip()]
+    folder_path = RESULTS / f"{model_type}_target_predictions"
+    os.makedirs(folder_path, exist_ok=True)
 
-        # Get the SHAP rankings
-        all_hits, rankings = run_shap_for_drug(model_directory, drug_id, drug_targets, genes)
-        if all_hits is not None:
-            all_scores = [
-                [
-                    precision_recall_f(
-                        num_hits, k - num_hits, len(drug_targets) - num_hits
-                    )
-                    for k, num_hits in zip(K_VALUES, hits)
-                ]
-                for hits in all_hits
+    pd.DataFrame(entries).to_csv(folder_path / "target_predictions.csv",index=False)
+
+def drug_worker(gpu_id, drugs model_directory, genes):
+    """ Multiprocess drug worker for processing multiple drugs at once
+    """
+    torch.cuda.set_device(gpu_id)
+    device = f"cuda:{gpu_id}"
+
+    entries = []
+
+    for drug_id, mapped_targets in drugs:
+        drug_targets = [t.split()[0].strip() for t in mapped_targets.split(",") if t.strip()]
+        all_hits, rankings = run_shap_for_drug(model_directory, device, drug_id, drug_targets, genes)
+        all_scores = [
+            [
+                precision_recall_f(num_hits, k - num_hits, len(drug_targets) - num_hits) for k, num_hits in zip(K_VALUES, hits)
             ]
+            for hits in all_hits
+        ]
 
-            mean_hits = np.mean(all_hits, axis=0)
-            mean_precision = np.mean([[score[0] for score in scores] for scores in all_scores], axis=0)
-            mean_recall = np.mean([[score[1] for score in scores] for scores in all_scores], axis=0)
-            mean_f_score = np.mean([[score[2] for score in scores] for scores in all_scores], axis=0)
+        mean_hits = np.mean(all_hits, axis=0)
+        mean_precision = np.mean([[score[0] for score in scores] for scores in all_scores], axis=0)
+        mean_recall = np.mean([[score[1] for score in scores] for scores in all_scores], axis=0)
+        mean_f_score = np.mean([[score[2] for score in scores] for scores in all_scores], axis=0)
 
-            entries.append(
-                {
-                    'Drug_ID': drug_id,
-                    'Num_Cell_Lines': len(all_hits),
-                    'Num_Targets': len(drug_targets),
-                    **{
-                        f'Mean_Top_{k}_Hits': mean_hits[index]
-                        for index, k in enumerate(K_VALUES)
-                    },
-                    **{
-                        metric_name: metric_val
-                        for index, k in enumerate(K_VALUES)
-                        for metric_name, metric_val in [
-                            (f'Mean_Precision@{k}', mean_precision[index]),
-                            (f'Mean_Recall@{k}', mean_recall[index]),
-                            (f'Mean_F_score@{k}', mean_f_score[index]),
-                        ]
-                    },
-                }
-            )
+        entries.append(
+            {
+                'Drug_ID': drug_id,
+                'Num_Cell_Lines': len(all_hits),
+                'Num_Targets': len(drug_targets),
+                **{
+                    f'Mean_Top_{k}_Hits': mean_hits[index]
+                    for index, k in enumerate(K_VALUES)
+                },
+                **{
+                    metric_name: metric_val
+                    for index, k in enumerate(K_VALUES)
+                    for metric_name, metric_val in [
+                        (f'Mean_Precision@{k}', mean_precision[index]),
+                        (f'Mean_Recall@{k}', mean_recall[index]),
+                        (f'Mean_F_score@{k}', mean_f_score[index]),
+                    ]
+                },
+            }
+        )
 
-            folder_path = RESULTS / f"{MODEL_TYPE}_target_predictions"
-            os.makedirs(folder_path, exist_ok=True)
+    return entries
 
-            # Save individual cell line rankings
-            rankings = [[genes[idx] for idx in row] for row in rankings]
-            np.save(folder_path / f"{drug_id}_rankings.npy", rankings)
-
-            # Save aggregated results
-            results = pd.concat([results, pd.DataFrame([entries[-1]])],ignore_index=True)
-            results.to_csv(folder_path / "target_predictions.csv", index=False)
-
-def run_shap_for_drug(model_directory, drug, targets, genes) -> np.array:
+def run_shap_for_drug(model_directory, device, drug, targets, genes) -> np.array:
     """
     For a given drug and pretrained model, calculate the SHAP values.
     Counts how many times the target gene(s) appears in top-k.
@@ -106,19 +118,14 @@ def run_shap_for_drug(model_directory, drug, targets, genes) -> np.array:
     returns: an (n,K) matrix where n is the number of samples and K is the
     the number of values that k takes on.
     """
-
-    device = ("cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "cpu")
     expr, responses, folds = load_tables(DATA, FOLDS_FILE)
     X, y = get_all_training_data(drug, expr, responses, folds)
     X = X.to(device)
     y = y.to(device)
 
-    try:
-        # See if a model exists
-        model, _, _, _ = load_checkpoint(model_directory / f"{drug}_all_data.pt")
-        model = model.to(device)
-    except Exception as e:
-        return None, None
+    # This requires that all models are present to work
+    model, _, _, _ = load_checkpoint(model_directory / f"{drug}_all_data.pt")
+    model = model.to(device)
 
     global MODEL_TYPE
     MODEL_TYPE = type(model).__name__

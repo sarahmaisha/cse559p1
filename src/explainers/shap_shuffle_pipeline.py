@@ -43,55 +43,75 @@ def run_shap_on_shuffled_data(model_directory: Path=MODEL_DIR):
         ]
     results = pd.DataFrame(columns=cols)
 
+    drugs = [(row.DRUG_ID, row.MAPPED_TARGET)for row in drug_targets_df.itertuples()]
+
+    num_gpus = torch.cuda.device_count()
+    print(f"Found {num_gpus} available")
+
+    # Split drugs to gpus evenly as possible
+    drug_groups = np.array_split(drugs, num_gpus)
+
+    ctx = mp.get_context("spawn")
+    with ctx.Pool(num_gpus) as pool:
+        results = pool.starmap(drug_worker, [(i, group.tolist(), model_directory, genes, num_shuffles) for i, group in enumerate(drug_groups)])
+
     entries = []
-    for drug_row in drug_targets_df.itertuples():
-        drug_id = drug_row.DRUG_ID
+    for worker_entries in results:
+        entries.extend(worker_entries)
 
-        # For this drug, get the targets
-        drug_targets = [target.split()[0].strip()for target in drug_row.MAPPED_TARGET.split(",")if target.strip()]
+    folder_path = RESULTS / f"{model_type}_target_predictions"
+    os.makedirs(folder_path, exist_ok=True)
+    pd.DataFrame(entries).to_csv(folder_path / "shuffled_target_predictions.csv",index=False)
 
-        # Get the total number of SHAP hits for top-k features for k = 10,25,50
-        all_hits = shap_shuffle_test(model_directory, drug_id, drug_targets, genes, num_shuffles)
-        # Shape: (num_shuffles, num_cell_lines, num_k_values)
-        if all_hits is not None:
-            all_scores = [[[precision_recall_f(num_hits,k - num_hits, len(drug_targets) - num_hits) for k, num_hits in zip(K_VALUES, hits)] for hits in shuffle] for shuffle in all_hits]
+def drug_worker(gpu_id, drugs model_directory, genes, num_shuffles):
+    """ Multiprocess drug worker for processing multiple drugs at once
+    """
+    torch.cuda.set_device(gpu_id)
+    device = f"cuda:{gpu_id}"
 
-            """Average over shuffles, then cell lines. I do this because F-score is nonlinear. That is,
-            taking the F-score on the overall average number of hits across shuffles is not the same as
-            taking the average F-score across all shuffles
-            """
-            mean_hits = np.mean(all_hits, axis=(0, 1))
-            mean_precision = np.mean([[[s[0] for s in scores] for scores in shuffle] for shuffle in all_scores],axis=(0, 1))
-            mean_recall = np.mean([[[s[1] for s in scores] for scores in shuffle] for shuffle in all_scores],axis=(0, 1))
-            mean_f_score = np.mean([[[s[2] for s in scores] for scores in shuffle] for shuffle in all_scores],axis=(0, 1))
+    entries = []
 
-            entries.append(
-                {
-                    'Drug_ID': drug_id,
-                    'Num_Cell_Lines': all_hits.shape[1],
-                    'Num_Shuffles': num_shuffles,
-                    'Num_Targets': len(drug_targets),
-                    **{
-                        f'Mean_Top_{k}_Hits_Across_{num_shuffles}_Shuffles': mean_hits[index]
-                        for index, k in enumerate(K_VALUES)
-                    },
-                    **{
-                        metric_name: metric_val
-                        for index, k in enumerate(K_VALUES)
-                        for metric_name, metric_val in [
-                            (f'Mean_Precision@{k}_Across_{num_shuffles}_Shuffles', mean_precision[index]),
-                            (f'Mean_Recall@{k}_Across_{num_shuffles}_Shuffles', mean_recall[index]),
-                            (f'Mean_F_score@{k}_Across_{num_shuffles}_Shuffles', mean_f_score[index]),
-                        ]
-                    },
-                }
-            )
-            results = pd.concat([results, pd.DataFrame([entries[-1]])],ignore_index=True)
-            folder_path = RESULTS / f"{MODEL_TYPE}_target_predictions"
-            os.makedirs(folder_path, exist_ok=True)
-            results.to_csv(folder_path / "shuffled_target_predictions.csv",index=False)
+    for drug_id, mapped_targets in drugs:
+        drug_targets = [t.split()[0].strip() for t in mapped_targets.split(",") if t.strip()]
 
-def shap_shuffle_test(model_directory, drug, targets, genes, n_trials) -> np.array:
+        all_hits = shap_shuffle_test(model_directory, device, drug_id, drug_targets, genes, num_shuffles)
+
+        all_scores = [[[precision_recall_f(num_hits,k - num_hits, len(drug_targets) - num_hits) for k, num_hits in zip(K_VALUES, hits)] for hits in shuffle] for shuffle in all_hits]
+
+        """Average over shuffles, then cell lines. I do this because F-score is nonlinear. That is,
+        taking the F-score on the overall average number of hits across shuffles is not the same as
+        taking the average F-score across all shuffles
+        """
+        mean_hits = np.mean(all_hits, axis=(0, 1))
+        mean_precision = np.mean([[[s[0] for s in scores] for scores in shuffle] for shuffle in all_scores],axis=(0, 1))
+        mean_recall = np.mean([[[s[1] for s in scores] for scores in shuffle] for shuffle in all_scores],axis=(0, 1))
+        mean_f_score = np.mean([[[s[2] for s in scores] for scores in shuffle] for shuffle in all_scores],axis=(0, 1))
+
+        entries.append(
+            {
+                'Drug_ID': drug_id,
+                'Num_Cell_Lines': all_hits.shape[1],
+                'Num_Shuffles': num_shuffles,
+                'Num_Targets': len(drug_targets),
+                **{
+                    f'Mean_Top_{k}_Hits_Across_{num_shuffles}_Shuffles': mean_hits[index]
+                    for index, k in enumerate(K_VALUES)
+                },
+                **{
+                    metric_name: metric_val
+                    for index, k in enumerate(K_VALUES)
+                    for metric_name, metric_val in [
+                        (f'Mean_Precision@{k}_Across_{num_shuffles}_Shuffles', mean_precision[index]),
+                        (f'Mean_Recall@{k}_Across_{num_shuffles}_Shuffles', mean_recall[index]),
+                        (f'Mean_F_score@{k}_Across_{num_shuffles}_Shuffles', mean_f_score[index]),
+                    ]
+                },
+            }
+        )
+
+    return entries
+
+def shap_shuffle_test(model_directory, device, drug, targets, genes, n_trials) -> np.array:
     """
     For a given drug, retrain a model (with fixed hyperparams) on shuffled ln_IC50 responses and
     recalculate shap values. Counts how many times the target gene(s) appears in top-k
@@ -112,12 +132,8 @@ def shap_shuffle_test(model_directory, drug, targets, genes, n_trials) -> np.arr
     X = X.to(device)
     y = y.to(device)
 
-    try:
-        # See if a model exists
-        model, fit_params, epochs, _ = load_checkpoint(model_directory / f"{drug}_all_data.pt")
-        model = model.to(device)
-    except Exception as e:
-        return None
+    model, fit_params, epochs, _ = load_checkpoint(model_directory / f"{drug}_all_data.pt")
+    model = model.to(device)
 
     global MODEL_TYPE
     MODEL_TYPE = type(model).__name__
@@ -191,10 +207,10 @@ def calculate_enrichment(results_directory):
 
 
 if __name__ == "__main__":
-    # start = time.perf_counter()
-    # run_shap_on_shuffled_data()
-    # end = time.perf_counter()
-    # print(f"Elapsed time: {end - start:.4f} seconds")
+    start = time.perf_counter()
+    run_shap_on_shuffled_data()
+    end = time.perf_counter()
+    print(f"Elapsed time: {end - start:.4f} seconds")
     calculate_enrichment(RESULTS / "GeneGCN_target_predictions")
 
 
