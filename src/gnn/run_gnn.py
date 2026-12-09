@@ -31,6 +31,7 @@ param_grid = [
     ({"emb": 8,  "hidden": 8,  "dropout": 0.2, "edge_weight_threshold": 0.5, "skip": False}, {"lr": 1e-3, "weight_decay": 1e-4, "patience": 10}),
     ({"emb": 16, "hidden": 16, "dropout": 0.3, "edge_weight_threshold": 0.75, "skip": False}, {"lr": 1e-3, "weight_decay": 1e-4, "patience": 10}),
     ({"emb": 8,  "hidden": 16, "dropout": 0.3, "edge_weight_threshold": 0.9, "skip": False}, {"lr": 1e-3, "weight_decay": 1e-4, "patience": 10}),
+    ({"emb": 16, "hidden": 8, "dropout": 0.2, "edge_weight_threshold": 0.5, "skip": False}, {"lr": 1e-3, "weight_decay": 1e-4, "patience": 10}),
 ]
 
 def main():
@@ -39,7 +40,7 @@ def main():
     edge_index, edge_weight = build_edge_index(load_edges(DATA / "interactions" / "interaction_edges.json", idx))
     edge_weight = edge_weight / EDGE_SCALE
     expr, responses, folds = load_tables(DATA, FOLDS_FILE)
-    drugs = pd.read_csv(DATA / "drug_responses" / "responses.csv")["drug"].unique()[:2]
+    drugs = pd.read_csv(DATA / "drug_responses" / "responses.csv")["drug"].unique()
 
     devices = [f"cuda:{i}" for i in range(torch.cuda.device_count())] if torch.cuda.is_available() else ["mps" if torch.backends.mps.is_available() else "cpu"]
     num_workers = len(devices)
