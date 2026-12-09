@@ -75,9 +75,10 @@ def rank_genes(drugcoefs):
 
 # loads data for ridge and dummy
 def load_data():
-    folds=pd.read_csv('data/fold_assignments.csv')
-    response=pd.read_csv('data/curated_data/ResponseCellLineMerge.csv')
-    expression=pd.read_csv('data/curated_data/CellLinesLandmarkGenes.csv',index_col=0).rename(columns=lambda c: c.split(" (")[0])
+    # on my machine i changed the fold_assignments_team column names to match up, if rerunning add .rename(columns={"drug":"DRUG_ID", "cell_line":"ModelID"})
+    folds=pd.read_csv('data/curated_data/folds/fold_assignments_team.csv')
+    response=pd.concat([pd.read_csv(f'data/curated_data/drug_responses/{f}.csv') for f in folds["DRUG_ID"].unique()])
+    expression=pd.read_csv('data/curated_data/cell_lines/CellLinesLandmarkGenes.csv',index_col=0).rename(columns=lambda c: c.split(" (")[0])
 
     data={}
     # each unique drug id
@@ -93,6 +94,11 @@ def load_data():
         
     return data
 
+# loads target genes for each drug
+def load_targets():
+    targ=pd.read_csv('data/curated_data/drug_targets/TargetCellLineMerge.csv',usecols=['DRUG_ID','MAPPED_TARGET'])
+    return dict(zip(targ["DRUG_ID"],targ["MAPPED_TARGET"].str.split(",")))
+    
 # checks if target gene in top 10 25 50 
 def targethit(ranked,target,k=(10,25,50)):
     hit={}
@@ -104,29 +110,32 @@ def targethit(ranked,target,k=(10,25,50)):
 
 def main():
     data=load_data()
-    # our control grp
-    controls=pd.read_csv("data/drug_list_preliminary_controls.csv")
-    target=dict(zip(controls["drug"],controls["targets"].str.split(", ")))
+
+    target=load_targets()
     data={d:data[d]for d in target}
     results,coefs=all_drugs(data)
     # rq1
     results_df=pd.DataFrame(results)
-    results_df.to_csv("data/results/baseline.csv",index=False)
+    results_df.to_csv("data/results/baseline_all.csv",index=False)
     # rq2
+    # gene names in expression
+    genes=set(next(iter(data.values()))[0].columns)
     recovery=[]
     for d in data:
         drugcoefs=[row for row in coefs if row["drug"]==d]
         ranked=rank_genes(drugcoefs)
-        row={"drug":d,"targets":"/".join(target[d])}
+        # result with drug id, targets, target in gene panel
+        row={"drug":d,"targets":"/".join(target[d]),
+             "target_in_expression":any(t in genes for t in target[d])}
         row.update(targethit(ranked,target[d]))
         recovery.append(row)
 
-    recover_df=pd.DataFrame(recovery).merge(controls[["drug","name","control_label"]],on="drug")
-    recover_df.to_csv("data/results/ridge_target_recovery.csv",index=False)
+    recover_df=pd.DataFrame(recovery)
+    recover_df.to_csv("data/results/ridge_target_recovery_all.csv",index=False)
 
 
-    print("Saved", len(results_df),"rows to baseline.csv")
-    print("Saved", len(recover_df),"rows to ridge_target_recovery.csv")
+    print("Saved", len(results_df),"rows to baseline_all.csv")
+    print("Saved", len(recover_df),"rows to ridge_target_recovery_all.csv")
 
 if __name__=="__main__":
     main()
