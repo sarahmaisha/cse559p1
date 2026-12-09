@@ -12,7 +12,7 @@ from collections import Counter
 import multiprocessing as mp
 
 
-from config import PROJECT_ROOT, DATA, SEED, FOLDS_FILE
+from config import PROJECT_ROOT, DATA, SEED, FOLDS_FILE, RESULTS
 from .graph import load_gene_order, load_edges, build_edge_index
 from .data import load_tables, get_drug_rows, prepare_fold, standardize, get_all_training_data
 from .model import GeneGCN

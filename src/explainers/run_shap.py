@@ -15,10 +15,11 @@ from gnn.metrics import precision_recall_f
 
 from .gene_gradient_explainer import GeneGradientExplainer
 
-K_VALUES = [10,25,50]
-MODEL_TYPE = None
+TARGET_PREDICTIONS = RESULTS / "target_predictions"
 
-def run_shap(GNN_MODEL_DIRECTORY: Path=GNN_MODEL_DIRECTORY):
+K_VALUES = [10,25,50]
+
+def run_shap(target_results_subdirectory, model_directory: Path=GNN_MODEL_DIRECTORY):
     """
     For each drug-model pair with targets, calculate the average number of putative target hits across
     all cell lines as well as mean precision, recall, and f-score
@@ -47,14 +48,13 @@ def run_shap(GNN_MODEL_DIRECTORY: Path=GNN_MODEL_DIRECTORY):
 
     # Split drugs to gpus evenly as possible
     drug_groups = [[] for _ in range(num_gpus)]
-
     for i, drug in enumerate(drugs):
         drug_groups[i % num_gpus].append(drug)
 
     ctx = mp.get_context("spawn")
     with ctx.Pool(num_gpus) as pool:
         try:
-            results = pool.starmap(drug_worker, [(i, group, GNN_MODEL_DIRECTORY, genes) for i, group in enumerate(drug_groups)])
+            results = pool.starmap(drug_worker, [(i, group, model_directory, genes) for i, group in enumerate(drug_groups)])
         except Exception:
             traceback.print_exc()
             raise
@@ -63,12 +63,12 @@ def run_shap(GNN_MODEL_DIRECTORY: Path=GNN_MODEL_DIRECTORY):
     for worker_entries in results:
         entries.extend(worker_entries)
 
-    folder_path = RESULTS / f"{model_type}_target_predictions"
+    folder_path = TARGET_PREDICTIONS / target_results_subdirectory
     os.makedirs(folder_path, exist_ok=True)
 
     pd.DataFrame(entries).to_csv(folder_path / "target_predictions.csv",index=False)
 
-def drug_worker(gpu_id, drugs, GNN_MODEL_DIRECTORY, genes):
+def drug_worker(gpu_id, drugs, model_directory, genes):
     """ Multiprocess drug worker for processing multiple drugs at once
     """
     torch.cuda.set_device(gpu_id)
@@ -78,7 +78,7 @@ def drug_worker(gpu_id, drugs, GNN_MODEL_DIRECTORY, genes):
 
     for drug_id, mapped_targets in drugs:
         drug_targets = [t.split()[0].strip() for t in mapped_targets.split(",") if t.strip()]
-        all_hits, rankings = run_shap_for_drug(GNN_MODEL_DIRECTORY, device, drug_id, drug_targets, genes)
+        all_hits, rankings = run_shap_for_drug(model_directory, device, drug_id, drug_targets, genes)
         all_scores = [
             [
                 precision_recall_f(num_hits, k - num_hits, len(drug_targets) - num_hits) for k, num_hits in zip(K_VALUES, hits)
@@ -114,7 +114,7 @@ def drug_worker(gpu_id, drugs, GNN_MODEL_DIRECTORY, genes):
 
     return entries
 
-def run_shap_for_drug(GNN_MODEL_DIRECTORY, device, drug, targets, genes) -> np.array:
+def run_shap_for_drug(model_directory, device, drug, targets, genes) -> np.array:
     """
     For a given drug and pretrained model, calculate the SHAP values.
     Counts how many times the target gene(s) appears in top-k.
@@ -132,11 +132,8 @@ def run_shap_for_drug(GNN_MODEL_DIRECTORY, device, drug, targets, genes) -> np.a
     y = y.to(device)
 
     # This requires that all models are present to work
-    model, _, _, _ = load_checkpoint(GNN_MODEL_DIRECTORY / f"{drug}_all_data.pt")
+    model, _, _, _ = load_checkpoint(model_directory / f"{drug}_all_data.pt")
     model = model.to(device)
-
-    global MODEL_TYPE
-    MODEL_TYPE = type(model).__name__
 
     # We only need the standardized X
     X, _, _, _ = standardize(X, X)
@@ -154,13 +151,13 @@ def run_shap_for_drug(GNN_MODEL_DIRECTORY, device, drug, targets, genes) -> np.a
         all_hits.append(hits_array)
     return np.array(all_hits), rankings
 
-def check_all_models_exist(GNN_MODEL_DIRECTORY):
+def check_all_models_exist(model_directory):
     """ Ensure all models for each drug are loadable
     """
     drug_targets_df = get_drug_targets()
     drugs = [(row.DRUG_ID, row.MAPPED_TARGET)for row in drug_targets_df.itertuples()]
     for drug in drugs:
-        load_checkpoint(GNN_MODEL_DIRECTORY / f"{drug[0]}_all_data.pt")
+        load_checkpoint(model_directory / f"{drug[0]}_all_data.pt")
 
 if __name__ == "__main__":
     print("Checking all models exist...")
@@ -168,7 +165,10 @@ if __name__ == "__main__":
     print("Check complete. All models found")
 
     start = time.perf_counter()
-    run_shap()
+
+    results_subdirectory = "gnn"
+    run_shap(results_subdirectory)
+
     end = time.perf_counter()
     print(f"Elapsed time: {end - start:.4f} seconds")
 

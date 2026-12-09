@@ -2,26 +2,26 @@ import pandas as pd
 import numpy as np
 import torch
 import time
+import multiprocessing as mp
 import os
 from pathlib import Path
 
 from config import DATA, RESULTS
 from gnn.checkpoint import load_checkpoint
 from gnn.data import load_tables, get_drug_rows, standardize, get_drug_targets, get_all_training_data
-from gnn.run_gnn import FOLDS_FILE, GNN_MODEL_DIR
+from gnn.run_gnn import FOLDS_FILE, GNN_MODEL_DIRECTORY
 from gnn.train import fit
 from gnn.metrics import precision_recall_f
 
 from .gene_gradient_explainer import GeneGradientExplainer
-from .run_shap import K_VALUES, check_all_models_exist
+from .run_shap import K_VALUES, TARGET_PREDICTIONS, check_all_models_exist
 
-MODEL_TYPE = None
 
 def reset_weights(m):
     if hasattr(m, 'reset_parameters'):
         m.reset_parameters()
 
-def run_shap_on_shuffled_data(model_directory: Path=GNN_MODEL_DIR):
+def run_shap_on_shuffled_data(target_results_directory, model_directory: Path=GNN_MODEL_DIRECTORY):
 
     # Get the list of genes
     expr = pd.read_csv(DATA / "cell_lines" / "CellLinesLandmarkGenes.csv", index_col=0)
@@ -29,7 +29,7 @@ def run_shap_on_shuffled_data(model_directory: Path=GNN_MODEL_DIR):
     genes = [gene.split()[0].strip() for gene in genes]
 
     # Get the drug targets
-    num_shuffles = 1
+    num_shuffles = 20
     drug_targets_df = get_drug_targets()
     cols = [
         'Drug_ID',
@@ -43,7 +43,7 @@ def run_shap_on_shuffled_data(model_directory: Path=GNN_MODEL_DIR):
         ]
     results = pd.DataFrame(columns=cols)
 
-    drugs = [(row.DRUG_ID, row.MAPPED_TARGET)for row in drug_targets_df.itertuples()]
+    drugs = [(row.DRUG_ID, row.MAPPED_TARGET)for row in drug_targets_df.itertuples()][:2]
 
     num_gpus = torch.cuda.device_count()
     print(f"Found {num_gpus} available")
@@ -61,11 +61,11 @@ def run_shap_on_shuffled_data(model_directory: Path=GNN_MODEL_DIR):
     for worker_entries in results:
         entries.extend(worker_entries)
 
-    folder_path = RESULTS / f"{model_type}_target_predictions"
+    folder_path = TARGET_PREDICTIONS / target_results_directory
     os.makedirs(folder_path, exist_ok=True)
     pd.DataFrame(entries).to_csv(folder_path / "shuffled_target_predictions.csv",index=False)
 
-def drug_worker(gpu_id, drugs model_directory, genes, num_shuffles):
+def drug_worker(gpu_id, drugs, model_directory, genes, num_shuffles):
     """ Multiprocess drug worker for processing multiple drugs at once
     """
     torch.cuda.set_device(gpu_id)
@@ -137,9 +137,6 @@ def shap_shuffle_test(model_directory, device, drug, targets, genes, n_trials) -
     model, fit_params, epochs, _ = load_checkpoint(model_directory / f"{drug}_all_data.pt")
     model = model.to(device)
 
-    global MODEL_TYPE
-    MODEL_TYPE = type(model).__name__
-
     # We only need the standardized X
     X, _, _, _ = standardize(X, X)
     y_original = y.clone()
@@ -197,7 +194,8 @@ def calculate_enrichment(results_directory):
                 **{
                     f'Enrichment@{k}': (
                         real[f'Mean_Top_{k}_Hits'] / shuffled[f'Mean_Top_{k}_Hits_Across_{num_shuffles}_Shuffles']
-                        if shuffled[f'Mean_Top_{k}_Hits_Across_{num_shuffles}_Shuffles'] != 0 else float('inf')
+                        if shuffled[f'Mean_Top_{k}_Hits_Across_{num_shuffles}_Shuffles'] != 0 else (float('inf')
+                                                                                                    if real[f'Mean_Top_{k}_Hits'] > 0 else 0.0)
                     )
                     for k in K_VALUES
                 },
@@ -209,11 +207,12 @@ def calculate_enrichment(results_directory):
 
 
 if __name__ == "__main__":
-    check_all_models_exist(GNN_MODEL_DIR)
+    check_all_models_exist(GNN_MODEL_DIRECTORY)
     start = time.perf_counter()
-    run_shap_on_shuffled_data()
+    res_subdirectory = "gnn"
+    run_shap_on_shuffled_data(TARGET_PREDICTIONS)
     end = time.perf_counter()
     print(f"Elapsed time: {end - start:.4f} seconds")
-    calculate_enrichment(RESULTS / "GeneGCN_target_predictions")
+    calculate_enrichment(TARGET_PREDICTIONS / "gnn")
 
 
