@@ -27,7 +27,7 @@ def get_model_config(ckpt):
 
 # Rebuild the model from loaded configuration (checkpoint)
 def load_checkpoint(path):
-    ckpt = torch.load(path, weights_only=True)
+    ckpt = torch.load(path, weights_only=False)
     sd_ = ckpt["state_dict"]
     config = dict(get_model_config(ckpt))
     # checkpoints saved before edge_weight_threshold existed: keep every saved edge, don't re-filter at the default
@@ -38,7 +38,7 @@ def load_checkpoint(path):
     epochs = ckpt["epochs"]
     model.load_state_dict(sd_)
     model.eval()
-    return model, fit_params, epochs, ckpt
+    return model, fit_params, int(epochs), ckpt
 
 if __name__ == "__main__":
     import numpy as np

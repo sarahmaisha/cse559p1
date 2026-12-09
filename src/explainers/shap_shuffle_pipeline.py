@@ -8,12 +8,12 @@ from pathlib import Path
 from config import DATA, RESULTS
 from gnn.checkpoint import load_checkpoint
 from gnn.data import load_tables, get_drug_rows, standardize, get_drug_targets, get_all_training_data
-from gnn.run_gnn import FOLDS_FILE, MODEL_DIR
+from gnn.run_gnn import FOLDS_FILE, GNN_MODEL_DIR
 from gnn.train import fit
 from gnn.metrics import precision_recall_f
 
 from .gene_gradient_explainer import GeneGradientExplainer
-from .run_shap import K_VALUES
+from .run_shap import K_VALUES, check_all_models_exist
 
 MODEL_TYPE = None
 
@@ -21,7 +21,7 @@ def reset_weights(m):
     if hasattr(m, 'reset_parameters'):
         m.reset_parameters()
 
-def run_shap_on_shuffled_data(model_directory: Path=MODEL_DIR):
+def run_shap_on_shuffled_data(model_directory: Path=GNN_MODEL_DIR):
 
     # Get the list of genes
     expr = pd.read_csv(DATA / "cell_lines" / "CellLinesLandmarkGenes.csv", index_col=0)
@@ -207,6 +207,7 @@ def calculate_enrichment(results_directory):
 
 
 if __name__ == "__main__":
+    check_all_models_exist(GNN_MODEL_DIR)
     start = time.perf_counter()
     run_shap_on_shuffled_data()
     end = time.perf_counter()

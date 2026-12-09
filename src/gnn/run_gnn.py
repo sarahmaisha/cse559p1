@@ -21,7 +21,7 @@ from .metrics import all_metrics
 from .checkpoint import save_checkpoint
 
 RUN_NAME = "gnn"
-MODEL_DIR = PROJECT_ROOT / "results" / "models" / RUN_NAME
+GNN_MODEL_DIRECTORY = PROJECT_ROOT / "results" / "models" / RUN_NAME
 EDGE_SCALE = 1000.0
 OUT = Path("results/gnn_predictions")
 
@@ -123,8 +123,8 @@ def train_drugs(drugs, responses, folds, expr, edge_index, edge_weight, genes, d
             model, _ = fit(model, X_train, y_outer_tr, X_val=None, y_val=None, max_epochs=median_epochs, **best_fit_params)
             y_pred = predict(model, X_test)
 
-            MODEL_DIR.mkdir(parents=True, exist_ok=True)
-            save_checkpoint(MODEL_DIR / f"{drug}_fold{fold}.pt", model, best_model_config, best_fit_params, median_epochs, genes, mu, sd, drug, fold, SEED)
+            GNN_MODEL_DIRECTORY.mkdir(parents=True, exist_ok=True)
+            save_checkpoint(GNN_MODEL_DIRECTORY / f"{drug}_fold{fold}.pt", model, best_model_config, best_fit_params, median_epochs, genes, mu, sd, drug, fold, SEED)
 
             test_lines = df.loc[df["fold"] == fold, "cell_line"].to_numpy()
             parts.append(pd.DataFrame({
@@ -156,8 +156,8 @@ def train_on_all_data(drug, expr, responses, folds, edge_index, edge_weight, gen
     model = GeneGCN(edge_index, edge_weight, n_genes=len(genes), **model_config).to(device)
     model, history = fit(model, X, y, max_epochs=epochs, **fit_params)
 
-    MODEL_DIR.mkdir(parents=True, exist_ok=True)
-    save_checkpoint(MODEL_DIR / f"{drug}_all_data.pt", model, model_config, fit_params,
+    GNN_MODEL_DIRECTORY.mkdir(parents=True, exist_ok=True)
+    save_checkpoint(GNN_MODEL_DIRECTORY / f"{drug}_all_data.pt", model, model_config, fit_params,
                     epochs, genes, -1, -1, drug, -1, SEED)
 
 if __name__ == "__main__":

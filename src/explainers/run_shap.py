@@ -5,11 +5,12 @@ import torch
 import multiprocessing as mp
 from pathlib import Path
 import time
+import traceback
 
 from config import DATA, RESULTS
 from gnn.checkpoint import load_checkpoint
 from gnn.data import prepare_fold, load_tables, get_drug_rows, prepare_fold, standardize, get_drug_targets, get_all_training_data
-from gnn.run_gnn import FOLDS_FILE, MODEL_DIR
+from gnn.run_gnn import FOLDS_FILE, GNN_MODEL_DIRECTORY
 from gnn.metrics import precision_recall_f
 
 from .gene_gradient_explainer import GeneGradientExplainer
@@ -17,7 +18,7 @@ from .gene_gradient_explainer import GeneGradientExplainer
 K_VALUES = [10,25,50]
 MODEL_TYPE = None
 
-def run_shap(model_directory: Path=MODEL_DIR):
+def run_shap(GNN_MODEL_DIRECTORY: Path=GNN_MODEL_DIRECTORY):
     """
     For each drug-model pair with targets, calculate the average number of putative target hits across
     all cell lines as well as mean precision, recall, and f-score
@@ -39,17 +40,24 @@ def run_shap(model_directory: Path=MODEL_DIR):
     ]
     results = pd.DataFrame(columns=cols)
 
-    drugs = [(row.DRUG_ID, row.MAPPED_TARGET)for row in drug_targets_df.itertuples()]
+    drugs = [(int(row.DRUG_ID), row.MAPPED_TARGET)for row in drug_targets_df.itertuples()][:2]
 
     num_gpus = torch.cuda.device_count()
-    print(f"Found {num_gpus} available")
+    print(f"Found {num_gpus} gpus available")
 
     # Split drugs to gpus evenly as possible
-    drug_groups = np.array_split(drugs, num_gpus)
+    drug_groups = [[] for _ in range(num_gpus)]
+
+    for i, drug in enumerate(drugs):
+        drug_groups[i % num_gpus].append(drug)
 
     ctx = mp.get_context("spawn")
     with ctx.Pool(num_gpus) as pool:
-        results = pool.starmap(drug_worker, [(i, group.tolist(), model_directory, genes) for i, group in enumerate(drug_groups)])
+        try:
+            results = pool.starmap(drug_worker, [(i, group, GNN_MODEL_DIRECTORY, genes) for i, group in enumerate(drug_groups)])
+        except Exception:
+            traceback.print_exc()
+            raise
 
     entries = []
     for worker_entries in results:
@@ -60,7 +68,7 @@ def run_shap(model_directory: Path=MODEL_DIR):
 
     pd.DataFrame(entries).to_csv(folder_path / "target_predictions.csv",index=False)
 
-def drug_worker(gpu_id, drugs model_directory, genes):
+def drug_worker(gpu_id, drugs, GNN_MODEL_DIRECTORY, genes):
     """ Multiprocess drug worker for processing multiple drugs at once
     """
     torch.cuda.set_device(gpu_id)
@@ -70,7 +78,7 @@ def drug_worker(gpu_id, drugs model_directory, genes):
 
     for drug_id, mapped_targets in drugs:
         drug_targets = [t.split()[0].strip() for t in mapped_targets.split(",") if t.strip()]
-        all_hits, rankings = run_shap_for_drug(model_directory, device, drug_id, drug_targets, genes)
+        all_hits, rankings = run_shap_for_drug(GNN_MODEL_DIRECTORY, device, drug_id, drug_targets, genes)
         all_scores = [
             [
                 precision_recall_f(num_hits, k - num_hits, len(drug_targets) - num_hits) for k, num_hits in zip(K_VALUES, hits)
@@ -106,7 +114,7 @@ def drug_worker(gpu_id, drugs model_directory, genes):
 
     return entries
 
-def run_shap_for_drug(model_directory, device, drug, targets, genes) -> np.array:
+def run_shap_for_drug(GNN_MODEL_DIRECTORY, device, drug, targets, genes) -> np.array:
     """
     For a given drug and pretrained model, calculate the SHAP values.
     Counts how many times the target gene(s) appears in top-k.
@@ -124,7 +132,7 @@ def run_shap_for_drug(model_directory, device, drug, targets, genes) -> np.array
     y = y.to(device)
 
     # This requires that all models are present to work
-    model, _, _, _ = load_checkpoint(model_directory / f"{drug}_all_data.pt")
+    model, _, _, _ = load_checkpoint(GNN_MODEL_DIRECTORY / f"{drug}_all_data.pt")
     model = model.to(device)
 
     global MODEL_TYPE
@@ -146,7 +154,19 @@ def run_shap_for_drug(model_directory, device, drug, targets, genes) -> np.array
         all_hits.append(hits_array)
     return np.array(all_hits), rankings
 
+def check_all_models_exist(GNN_MODEL_DIRECTORY):
+    """ Ensure all models for each drug are loadable
+    """
+    drug_targets_df = get_drug_targets()
+    drugs = [(row.DRUG_ID, row.MAPPED_TARGET)for row in drug_targets_df.itertuples()]
+    for drug in drugs:
+        load_checkpoint(GNN_MODEL_DIRECTORY / f"{drug[0]}_all_data.pt")
+
 if __name__ == "__main__":
+    print("Checking all models exist...")
+    check_all_models_exist(GNN_MODEL_DIRECTORY)
+    print("Check complete. All models found")
+
     start = time.perf_counter()
     run_shap()
     end = time.perf_counter()
