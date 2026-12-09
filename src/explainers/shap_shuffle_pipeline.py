@@ -49,11 +49,13 @@ def run_shap_on_shuffled_data(model_directory: Path=GNN_MODEL_DIR):
     print(f"Found {num_gpus} available")
 
     # Split drugs to gpus evenly as possible
-    drug_groups = np.array_split(drugs, num_gpus)
+    drug_groups = [[] for _ in range(num_gpus)]
+    for i, drug in enumerate(drugs):
+        drug_groups[i % num_gpus].append(drug)
 
     ctx = mp.get_context("spawn")
     with ctx.Pool(num_gpus) as pool:
-        results = pool.starmap(drug_worker, [(i, group.tolist(), model_directory, genes, num_shuffles) for i, group in enumerate(drug_groups)])
+        results = pool.starmap(drug_worker, [(i, group, model_directory, genes, num_shuffles) for i, group in enumerate(drug_groups)])
 
     entries = []
     for worker_entries in results:
