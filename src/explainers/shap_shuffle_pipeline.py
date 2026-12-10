@@ -80,14 +80,14 @@ def drug_worker(gpu_id, drugs, model_directory, genes, num_shuffles):
 
         all_scores = [[[precision_recall_f(num_hits,k - num_hits, len(drug_targets) - num_hits) for k, num_hits in zip(K_VALUES, hits)] for hits in shuffle] for shuffle in all_hits]
 
-        """Average over shuffles, then cell lines. I do this because F-score is nonlinear. That is,
+        """Average over shuffles. I do this because F-score is nonlinear. That is,
         taking the F-score on the overall average number of hits across shuffles is not the same as
         taking the average F-score across all shuffles
         """
-        mean_hits = np.mean(all_hits, axis=(0, 1))
-        mean_precision = np.mean([[[s[0] for s in scores] for scores in shuffle] for shuffle in all_scores],axis=(0, 1))
-        mean_recall = np.mean([[[s[1] for s in scores] for scores in shuffle] for shuffle in all_scores],axis=(0, 1))
-        mean_f_score = np.mean([[[s[2] for s in scores] for scores in shuffle] for shuffle in all_scores],axis=(0, 1))
+        mean_hits = np.mean(all_hits, axis=0)
+        mean_precision = np.mean([[s[0] for s in scores] for scores in all_scores],axis=0)
+        mean_recall = np.mean([[s[1] for s in scores] for scores in all_scores],axis=0)
+        mean_f_score = np.mean([[s[2] for s in scores] for scores in all_scores],axis=0)
 
         entries.append(
             {
@@ -140,6 +140,7 @@ def shap_shuffle_test(model_directory, device, drug, targets, genes, n_trials) -
     # We only need the standardized X
     X, _, _, _ = standardize(X, X)
     y_original = y.clone()
+    target_set = set(targets)
 
     for i in range(n_trials):
         g = torch.Generator(device=y_original.device)
@@ -147,7 +148,6 @@ def shap_shuffle_test(model_directory, device, drug, targets, genes, n_trials) -
         idx = torch.randperm(y_original.size(0), generator=g, device=y_original.device)
         y = y_original[idx]
 
-        shuffle_results = []
 
         # Reset the weights only
         model.apply(reset_weights)
@@ -155,12 +155,10 @@ def shap_shuffle_test(model_directory, device, drug, targets, genes, n_trials) -
         # Retrain the model
         retrained_model, _ = fit(model, X_tr=X, y_tr=y, max_epochs=epochs, **fit_params)
         gene_explainer = GeneGradientExplainer(retrained_model, X)
-        rankings = gene_explainer.get_top_k(X, len(genes))
-
-        for row in rankings:
-            hits_array = [sum(genes[idx] in targets for idx in row[:k]) for k in K_VALUES]
-            shuffle_results.append(hits_array)
-        res.append(np.array(shuffle_results))
+        ranking = gene_explainer.get_ranking(X)
+        ranked_genes = [genes[idx] for idx in ranking]
+        hits_array = [sum(gene in target_set for gene in ranked_genes[:k]) for k in K_VALUES]
+        res.append(hits_array)
 
     res = np.stack(res, axis=0)
     return res

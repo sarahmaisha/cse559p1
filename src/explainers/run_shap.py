@@ -3,6 +3,7 @@ import numpy as np
 import os
 import torch
 import multiprocessing as mp
+import json
 from pathlib import Path
 import time
 import traceback
@@ -36,8 +37,8 @@ def run_shap(target_results_subdirectory, model_directory: Path=GNN_MODEL_DIRECT
         'Drug_ID',
         'Num_Targets',
         'Num_Cell_Lines',
-        *(f"Mean_Top_{k}_Hits" for k in K_VALUES),
-        *(metric for k in K_VALUES for metric in (f'Mean_Precision@{k}', f'Mean_Recall@{k}', f'Mean_F_score@{k}'))
+        *(f"Top_{k}_Hits" for k in K_VALUES),
+        *(metric for k in K_VALUES for metric in (f'Precision@{k}', f'Recall@{k}', f'F_score@{k}'))
     ]
     results = pd.DataFrame(columns=cols)
 
@@ -60,13 +61,19 @@ def run_shap(target_results_subdirectory, model_directory: Path=GNN_MODEL_DIRECT
             raise
 
     entries = []
-    for worker_entries in results:
+    rankings = []
+    for worker_entries, ranking in results:
         entries.extend(worker_entries)
+        rankings.extend(ranking)
 
     folder_path = TARGET_PREDICTIONS / target_results_subdirectory
     os.makedirs(folder_path, exist_ok=True)
 
     pd.DataFrame(entries).to_csv(folder_path / "target_predictions.csv",index=False)
+    with open(folder_path / "target_rankings.json", "w") as f:
+        json.dump(rankings, f, indent=4)
+
+    print("Saved SHAP statistics and rankings to ", folder_path)
 
 def drug_worker(gpu_id, drugs, model_directory, genes):
     """ Multiprocess drug worker for processing multiple drugs at once
@@ -78,41 +85,35 @@ def drug_worker(gpu_id, drugs, model_directory, genes):
 
     for drug_id, mapped_targets in drugs:
         drug_targets = [t.split()[0].strip() for t in mapped_targets.split(",") if t.strip()]
-        all_hits, rankings = run_shap_for_drug(model_directory, device, drug_id, drug_targets, genes)
-        all_scores = [
-            [
-                precision_recall_f(num_hits, k - num_hits, len(drug_targets) - num_hits) for k, num_hits in zip(K_VALUES, hits)
-            ]
-            for hits in all_hits
-        ]
+        hits, ranking, num_cell_lines = run_shap_for_drug(model_directory, device, drug_id, drug_targets, genes)
+        scores = [precision_recall_f(num_hits, k - num_hits, len(drug_targets) - num_hits) for k, num_hits in zip(K_VALUES, hits)]
 
-        mean_hits = np.mean(all_hits, axis=0)
-        mean_precision = np.mean([[score[0] for score in scores] for scores in all_scores], axis=0)
-        mean_recall = np.mean([[score[1] for score in scores] for scores in all_scores], axis=0)
-        mean_f_score = np.mean([[score[2] for score in scores] for scores in all_scores], axis=0)
+        precision = [score[0] for score in scores]
+        recall = [score[1] for score in scores]
+        f_score = [score[2] for score in scores]
 
         entries.append(
             {
                 'Drug_ID': drug_id,
-                'Num_Cell_Lines': len(all_hits),
+                'Num_Cell_Lines': num_cell_lines,
                 'Num_Targets': len(drug_targets),
                 **{
-                    f'Mean_Top_{k}_Hits': mean_hits[index]
+                    f'Top_{k}_Hits': hits[index]
                     for index, k in enumerate(K_VALUES)
                 },
                 **{
                     metric_name: metric_val
                     for index, k in enumerate(K_VALUES)
                     for metric_name, metric_val in [
-                        (f'Mean_Precision@{k}', mean_precision[index]),
-                        (f'Mean_Recall@{k}', mean_recall[index]),
-                        (f'Mean_F_score@{k}', mean_f_score[index]),
+                        (f'Precision@{k}', precision[index]),
+                        (f'Recall@{k}', recall[index]),
+                        (f'F_score@{k}', f_score[index]),
                     ]
                 },
             }
         )
 
-    return entries
+    return entries, {drug_id: ranking.tolist()}
 
 def run_shap_for_drug(model_directory, device, drug, targets, genes) -> np.array:
     """
@@ -140,16 +141,13 @@ def run_shap_for_drug(model_directory, device, drug, targets, genes) -> np.array
     gene_explainer = GeneGradientExplainer(model, X)
 
     # Get the rankings for our entire dataset
-    rankings = gene_explainer.get_top_k(X, len(genes))
-    all_hits = []
+    ranking = gene_explainer.get_ranking(X)
     target_set = set(targets)
-    for row in rankings:
-        ranked_genes = [genes[idx] for idx in row]
-        target_ranks = [i + 1 for i, gene in enumerate(ranked_genes)if gene in target_set]
-        print("Target ranks:", target_ranks)
-        hits_array = [sum(gene in target_set for gene in ranked_genes[:k])for k in K_VALUES]
-        all_hits.append(hits_array)
-    return np.array(all_hits), rankings
+
+    ranked_genes = [genes[idx] for idx in ranking]
+    hits_array = [sum(gene in target_set for gene in ranked_genes[:k]) for k in K_VALUES]
+
+    return np.array(hits_array), ranking, len(X)
 
 def check_all_models_exist(model_directory):
     """ Ensure all models for each drug are loadable
