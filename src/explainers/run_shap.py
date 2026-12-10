@@ -42,7 +42,7 @@ def run_shap(target_results_subdirectory, model_directory: Path=GNN_MODEL_DIRECT
     ]
     results = pd.DataFrame(columns=cols)
 
-    drugs = [(int(row.DRUG_ID), row.MAPPED_TARGET)for row in drug_targets_df.itertuples()][:2]
+    drugs = [(int(row.DRUG_ID), row.MAPPED_TARGET)for row in drug_targets_df.itertuples()]
 
     num_gpus = torch.cuda.device_count()
     print(f"Found {num_gpus} gpus available")
@@ -62,9 +62,9 @@ def run_shap(target_results_subdirectory, model_directory: Path=GNN_MODEL_DIRECT
 
     entries = []
     rankings = []
-    for worker_entries, ranking in results:
+    for worker_entries, worker_rankings in results:
         entries.extend(worker_entries)
-        rankings.extend(ranking)
+        rankings.append(worker_rankings)
 
     folder_path = TARGET_PREDICTIONS / target_results_subdirectory
     os.makedirs(folder_path, exist_ok=True)
@@ -82,6 +82,7 @@ def drug_worker(gpu_id, drugs, model_directory, genes):
     device = f"cuda:{gpu_id}"
 
     entries = []
+    rankings = []
 
     for drug_id, mapped_targets in drugs:
         drug_targets = [t.split()[0].strip() for t in mapped_targets.split(",") if t.strip()]
@@ -113,7 +114,8 @@ def drug_worker(gpu_id, drugs, model_directory, genes):
             }
         )
 
-    return entries, {drug_id: ranking.tolist()}
+        rankings.append({drug_id: ranking})
+    return entries, rankings
 
 def run_shap_for_drug(model_directory, device, drug, targets, genes) -> np.array:
     """
@@ -147,7 +149,7 @@ def run_shap_for_drug(model_directory, device, drug, targets, genes) -> np.array
     ranked_genes = [genes[idx] for idx in ranking]
     hits_array = [sum(gene in target_set for gene in ranked_genes[:k]) for k in K_VALUES]
 
-    return np.array(hits_array), ranking, len(X)
+    return np.array(hits_array), ranked_genes, len(X)
 
 def check_all_models_exist(model_directory):
     """ Ensure all models for each drug are loadable

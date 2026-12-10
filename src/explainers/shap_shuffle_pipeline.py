@@ -43,7 +43,7 @@ def run_shap_on_shuffled_data(target_results_directory, model_directory: Path=GN
         ]
     results = pd.DataFrame(columns=cols)
 
-    drugs = [(row.DRUG_ID, row.MAPPED_TARGET)for row in drug_targets_df.itertuples()][:2]
+    drugs = [(row.DRUG_ID, row.MAPPED_TARGET)for row in drug_targets_df.itertuples()]
 
     num_gpus = torch.cuda.device_count()
     print(f"Found {num_gpus} available")
