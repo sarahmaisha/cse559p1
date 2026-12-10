@@ -2,6 +2,7 @@ import pandas as pd
 import numpy as np
 import torch
 import time
+import json
 import multiprocessing as mp
 import os
 from pathlib import Path
@@ -29,7 +30,7 @@ def run_shap_on_shuffled_data(target_results_directory, model_directory: Path=GN
     genes = [gene.split()[0].strip() for gene in genes]
 
     # Get the drug targets
-    num_shuffles = 20
+    num_shuffles = 1
     drug_targets_df = get_drug_targets()
     cols = [
         'Drug_ID',
@@ -43,10 +44,10 @@ def run_shap_on_shuffled_data(target_results_directory, model_directory: Path=GN
         ]
     results = pd.DataFrame(columns=cols)
 
-    drugs = [(row.DRUG_ID, row.MAPPED_TARGET)for row in drug_targets_df.itertuples()]
+    drugs = [(row.DRUG_ID, row.MAPPED_TARGET)for row in drug_targets_df.itertuples()][:2]
 
     num_gpus = torch.cuda.device_count()
-    print(f"Found {num_gpus} available")
+    print(f"Found {num_gpus} gpus available")
 
     # Split drugs to gpus evenly as possible
     drug_groups = [[] for _ in range(num_gpus)]
@@ -58,12 +59,18 @@ def run_shap_on_shuffled_data(target_results_directory, model_directory: Path=GN
         results = pool.starmap(drug_worker, [(i, group, model_directory, genes, num_shuffles) for i, group in enumerate(drug_groups)])
 
     entries = []
-    for worker_entries in results:
+    rankings = []
+    for worker_entries, worker_rankings in results:
         entries.extend(worker_entries)
+        rankings.extend(worker_rankings)
 
     folder_path = TARGET_PREDICTIONS / target_results_directory
     os.makedirs(folder_path, exist_ok=True)
     pd.DataFrame(entries).to_csv(folder_path / "shuffled_target_predictions.csv",index=False)
+    with open(folder_path / "shuffled_target_rankings.json", "w") as f:
+        json.dump(rankings, f, indent=4)
+
+    print("Saved Shuffled SHAP statistics and rankings to ", folder_path)
 
 def drug_worker(gpu_id, drugs, model_directory, genes, num_shuffles):
     """ Multiprocess drug worker for processing multiple drugs at once
@@ -72,13 +79,13 @@ def drug_worker(gpu_id, drugs, model_directory, genes, num_shuffles):
     device = f"cuda:{gpu_id}"
 
     entries = []
-
+    rankings = []
     for drug_id, mapped_targets in drugs:
         drug_targets = [t.split()[0].strip() for t in mapped_targets.split(",") if t.strip()]
 
-        all_hits = shap_shuffle_test(model_directory, device, drug_id, drug_targets, genes, num_shuffles)
+        all_hits, ranking, num_cell_lines = shap_shuffle_test(model_directory, device, drug_id, drug_targets, genes, num_shuffles)
 
-        all_scores = [[[precision_recall_f(num_hits,k - num_hits, len(drug_targets) - num_hits) for k, num_hits in zip(K_VALUES, hits)] for hits in shuffle] for shuffle in all_hits]
+        all_scores = [[precision_recall_f(num_hits,k - num_hits, len(drug_targets) - num_hits) for k, num_hits in zip(K_VALUES, shuffle)] for shuffle in all_hits]
 
         """Average over shuffles. I do this because F-score is nonlinear. That is,
         taking the F-score on the overall average number of hits across shuffles is not the same as
@@ -92,7 +99,7 @@ def drug_worker(gpu_id, drugs, model_directory, genes, num_shuffles):
         entries.append(
             {
                 'Drug_ID': drug_id,
-                'Num_Cell_Lines': all_hits.shape[1],
+                'Num_Cell_Lines': num_cell_lines,
                 'Num_Shuffles': num_shuffles,
                 'Num_Targets': len(drug_targets),
                 **{
@@ -111,7 +118,9 @@ def drug_worker(gpu_id, drugs, model_directory, genes, num_shuffles):
             }
         )
 
-    return entries
+        rankings.append({drug_id: ranking})
+
+    return entries, rankings
 
 def shap_shuffle_test(model_directory, device, drug, targets, genes, n_trials) -> np.array:
     """
@@ -161,7 +170,7 @@ def shap_shuffle_test(model_directory, device, drug, targets, genes, n_trials) -
         res.append(hits_array)
 
     res = np.stack(res, axis=0)
-    return res
+    return res, ranked_genes, len(X)
 
 
 def calculate_enrichment(results_directory):
@@ -208,9 +217,9 @@ if __name__ == "__main__":
     check_all_models_exist(GNN_MODEL_DIRECTORY)
     start = time.perf_counter()
     res_subdirectory = "gnn"
-    run_shap_on_shuffled_data(TARGET_PREDICTIONS)
+    run_shap_on_shuffled_data(TARGET_PREDICTIONS / res_subdirectory)
     end = time.perf_counter()
     print(f"Elapsed time: {end - start:.4f} seconds")
-    calculate_enrichment(TARGET_PREDICTIONS / "gnn")
+    #calculate_enrichment(TARGET_PREDICTIONS / "gnn")
 
 

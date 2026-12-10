@@ -18,7 +18,7 @@ from .gene_gradient_explainer import GeneGradientExplainer
 
 TARGET_PREDICTIONS = RESULTS / "target_predictions"
 
-K_VALUES = [10,25,50]
+K_VALUES = [10,25,50,100,200]
 
 def run_shap(target_results_subdirectory, model_directory: Path=GNN_MODEL_DIRECTORY):
     """
@@ -37,12 +37,12 @@ def run_shap(target_results_subdirectory, model_directory: Path=GNN_MODEL_DIRECT
         'Drug_ID',
         'Num_Targets',
         'Num_Cell_Lines',
-        *(f"Top_{k}_Hits" for k in K_VALUES),
+        *(f"Top_{k}_Hits" for k in K_VALUES),S
         *(metric for k in K_VALUES for metric in (f'Precision@{k}', f'Recall@{k}', f'F_score@{k}'))
     ]
     results = pd.DataFrame(columns=cols)
 
-    drugs = [(int(row.DRUG_ID), row.MAPPED_TARGET)for row in drug_targets_df.itertuples()]
+    drugs = [(int(row.DRUG_ID), row.MAPPED_TARGET)for row in drug_targets_df.itertuples()][:2]
 
     num_gpus = torch.cuda.device_count()
     print(f"Found {num_gpus} gpus available")
@@ -64,7 +64,7 @@ def run_shap(target_results_subdirectory, model_directory: Path=GNN_MODEL_DIRECT
     rankings = []
     for worker_entries, worker_rankings in results:
         entries.extend(worker_entries)
-        rankings.append(worker_rankings)
+        rankings.extend(worker_rankings)
 
     folder_path = TARGET_PREDICTIONS / target_results_subdirectory
     os.makedirs(folder_path, exist_ok=True)
