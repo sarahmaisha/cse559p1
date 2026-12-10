@@ -61,10 +61,10 @@ def run_shap(target_results_subdirectory, model_directory: Path=GNN_MODEL_DIRECT
             raise
 
     entries = []
-    rankings = []
+    rankings = {}
     for worker_entries, worker_rankings in results:
         entries.extend(worker_entries)
-        rankings.extend(worker_rankings)
+        rankings.update(worker_rankings)
 
     folder_path = TARGET_PREDICTIONS / target_results_subdirectory
     os.makedirs(folder_path, exist_ok=True)
@@ -82,7 +82,7 @@ def drug_worker(gpu_id, drugs, model_directory, genes):
     device = f"cuda:{gpu_id}"
 
     entries = []
-    rankings = []
+    rankings = {}
 
     for drug_id, mapped_targets in drugs:
         drug_targets = [t.split()[0].strip() for t in mapped_targets.split(",") if t.strip()]
@@ -114,7 +114,7 @@ def drug_worker(gpu_id, drugs, model_directory, genes):
             }
         )
 
-        rankings.append({drug_id: ranking})
+        rankings[drug_id] = ranking
     return entries, rankings
 
 def run_shap_for_drug(model_directory, device, drug, targets, genes) -> np.array:

@@ -59,10 +59,10 @@ def run_shap_on_shuffled_data(target_results_directory, model_directory: Path=GN
         results = pool.starmap(drug_worker, [(i, group, model_directory, genes, num_shuffles) for i, group in enumerate(drug_groups)])
 
     entries = []
-    rankings = []
+    rankings = {}
     for worker_entries, worker_rankings in results:
         entries.extend(worker_entries)
-        rankings.extend(worker_rankings)
+        rankings.update(worker_rankings)
 
     folder_path = TARGET_PREDICTIONS / target_results_directory
     os.makedirs(folder_path, exist_ok=True)
@@ -79,7 +79,7 @@ def drug_worker(gpu_id, drugs, model_directory, genes, num_shuffles):
     device = f"cuda:{gpu_id}"
 
     entries = []
-    rankings = []
+    rankings = {}
     for drug_id, mapped_targets in drugs:
         drug_targets = [t.split()[0].strip() for t in mapped_targets.split(",") if t.strip()]
 
@@ -118,7 +118,7 @@ def drug_worker(gpu_id, drugs, model_directory, genes, num_shuffles):
             }
         )
 
-        rankings.append({drug_id: ranking})
+        rankings[drug_id] = ranking
 
     return entries, rankings
 
