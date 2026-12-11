@@ -25,6 +25,11 @@ def load_edges(path, idx_dict):
     # source (gene_a) and target (gene_b), and weight columns
     edges["a"] = [idx_dict[g] for g in edges["gene_a"]]
     edges["b"] = [idx_dict[g] for g in edges["gene_b"]]
+
+    # Handle crashes with old interaction file
+    if any(isinstance(w, dict) for w in edges["weight"]):
+        raise ValueError(f"{path} uses the old {{'combined_score': ...}} format. "
+                         "Regenerate it with make_network.build_interaction_list() or download the new file from the shared Drive.")
     edges["weight"] = edges["weight"].astype(float)
 
     return edges

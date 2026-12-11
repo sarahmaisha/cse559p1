@@ -225,6 +225,12 @@ curated_data/
 graphs/
 data/
 results/
+*.tar
+*tar.gz
+curated_data/
+
+# vscode
+settings.json
 
 # macOS stuff
 .DS_Store

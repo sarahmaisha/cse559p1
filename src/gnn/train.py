@@ -35,7 +35,7 @@ def evaluate(model, X, y):
     return loss.item()
 
 # train with early stopping on validation loss
-def fit(model, X_tr, y_tr, X_val, y_val, lr=1e-3, weight_decay=1e-4,
+def fit(model, X_tr, y_tr, X_val=None, y_val=None, lr=1e-3, weight_decay=1e-4,
         max_epochs=200, patience=10, batch_size=32, verbose=False):
     optimizer = torch.optim.Adam(model.parameters(), lr=lr, weight_decay=weight_decay)
     best_val = float("inf")
@@ -45,29 +45,35 @@ def fit(model, X_tr, y_tr, X_val, y_val, lr=1e-3, weight_decay=1e-4,
 
     for epoch in range(max_epochs):
         train_loss = train_one_epoch(model, optimizer, X_tr, y_tr, batch_size)
-        val_loss = evaluate(model, X_val, y_val)
-        history.append((epoch, train_loss, val_loss))
-        if verbose:
-            print(f"epoch {epoch:3d}  train {train_loss:.4f}  val {val_loss:.4f}")
 
-        if val_loss < best_val:
-            # new best: update best_val, best_epoch, and snapshot the weights
-            best_val = val_loss
-            best_epoch = epoch
-            best_state = copy.deepcopy(model.state_dict())
+        # Early stopping for inner_cv training, which uses a validation set
+        if X_val != None and y_val != None:
+            val_loss = evaluate(model, X_val, y_val)
+            history.append({"epoch": epoch, "best_epoch": best_epoch, "train_loss": train_loss, "val_loss": val_loss})
+            if verbose:
+                print(f"epoch {epoch:3d}  train {train_loss:.4f}  val {val_loss:.4f}")
 
-        elif epoch - best_epoch >= patience:
-            # no improvement
-            break
-    model.load_state_dict(best_state)
-    print(f"best epoch {best_epoch}, val {best_val:.4f}")
+            if val_loss < best_val:
+                # new best: update best_val, best_epoch, and snapshot the weights
+                best_val = val_loss
+                best_epoch = epoch
+                best_state = copy.deepcopy(model.state_dict())
+
+            elif epoch - best_epoch >= patience:
+                # no improvement
+                break
+
+    if best_state != None:
+        model.load_state_dict(best_state)
+        print(f"best epoch {best_epoch}, val {best_val:.4f}")
+
     return model, history
 
 # returns predictions
 def predict(model, X):
     model.eval()
     with torch.no_grad():
-        return model(X).squeeze(-1).numpy()
+        return model(X).squeeze(-1).cpu().numpy()
 
 if __name__ == "__main__":
     from graph import load_gene_order, load_edges, build_edge_index
