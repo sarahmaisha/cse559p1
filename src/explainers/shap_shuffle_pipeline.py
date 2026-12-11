@@ -72,7 +72,7 @@ def run_shap_on_shuffled_data(results_directory, model_directory, num_shuffles):
     with open(results_directory / "shuffled_target_rankings.json", "w") as f:
         json.dump(rankings, f, indent=4)
 
-    print("Saved Shuffled SHAP statistics and rankings to ", folder_path)
+    print("Saved Shuffled SHAP statistics and rankings to ", results_directory)
 
 def drug_worker(gpu_id, drugs, model_directory, genes, num_shuffles):
     """ Multiprocess drug worker for processing multiple drugs at once
