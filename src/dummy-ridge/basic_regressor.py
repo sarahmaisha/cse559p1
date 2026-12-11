@@ -106,12 +106,15 @@ def load_targets():
     targ=pd.read_csv('data/curated_data/drug_targets/TargetCellLineMerge.csv',usecols=['DRUG_ID','MAPPED_TARGET'])
     return dict(zip(targ["DRUG_ID"],targ["MAPPED_TARGET"].str.split(",")))
     
-# checks if target gene in top 10 25 50 
+# checks if target gene in top 10 25 50 and how many target genes in it
 def targethit(ranked,target,k=(10,25,50)):
     hit={}
     for i in k:
         topk=set(ranked.index[:i])
-        hit[f"hit@{i}"]=any(t in topk for t in target)
+        # true if target is among top i genes and false if not
+        found=sum(t in topk for t in target)
+        hit[f"hit@{i}"]=found>0
+        hit[f"found@{i}"]=found
     return hit
 
 
