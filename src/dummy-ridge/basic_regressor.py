@@ -117,13 +117,15 @@ def targethit(ranked,target,k=(10,25,50)):
         hit[f"found@{i}"]=found
     return hit
 
-
 def main():
     data=load_data()
-
     target=load_targets()
+
+    # drugs whose target maps to a gene
     data={d:data[d]for d in target}
     results,coefs,predictions=all_drugs(data)
+
+    
     # rq1
     results_df=pd.DataFrame(results)
     results_df.to_csv("data/results/baseline_all.csv",index=False)
@@ -132,8 +134,12 @@ def main():
     preds_df=pd.concat(predictions)
     for name in ["dummy","ridge"]:
         preds_df[preds_df["model"]==name].to_csv(f"data/results/baseline_{name}_predictions.csv",index=False)
+        print("Saved", len(preds_df),f"rows to baseline_{name}_predictions.csv.csv")
+           
+
 
     # rq2
+   
     # gene names in expression
     genes=set(next(iter(data.values()))[0].columns)
     recovery=[]
@@ -149,9 +155,19 @@ def main():
     recover_df=pd.DataFrame(recovery)
     recover_df.to_csv("data/results/ridge_target_recovery_all.csv",index=False)
 
+    rankings=[]
+    for d in data:
+        drugcoefs=[row for row in coefs if row["drug"]==d]
+        ranked=rank_genes(drugcoefs)
+        rankings.append(pd.DataFrame({"drug":d,"gene":ranked.index,"score":ranked.values}))
+
+    rankings_df=pd.concat(rankings)
+    rankings_df.to_csv("data/results/ridge_gene_rankings.csv",index=False)
+
 
     print("Saved", len(results_df),"rows to baseline_all.csv")
     print("Saved", len(recover_df),"rows to ridge_target_recovery_all.csv")
+    print("Saved", len(rankings_df),"rows to ridge_gene_rankings.csv")
 
 if __name__=="__main__":
     main()
