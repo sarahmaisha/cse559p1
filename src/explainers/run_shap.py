@@ -4,12 +4,11 @@ import os
 import torch
 import multiprocessing as mp
 import json
-from pathlib import Path
 import sys
 import time
 import traceback
 
-from config import DATA, RESULTS
+from config import DATA, RESULTS, PROJECT_ROOT
 from gnn.checkpoint import load_checkpoint
 from gnn.data import load_tables, standardize, get_drug_targets, get_all_training_data
 from gnn.run_gnn import FOLDS_FILE
@@ -161,8 +160,8 @@ def check_all_models_exist(model_directory):
 
 if __name__ == "__main__":
 
-    model_directory = sys.argv[1]
-    results_directory = sys.argv[2]
+    model_directory = PROJECT_ROOT / sys.argv[1]
+    results_directory = PROJECT_ROOT / sys.argv[2]
 
     print("Checking all models exist...")
     check_all_models_exist(model_directory)

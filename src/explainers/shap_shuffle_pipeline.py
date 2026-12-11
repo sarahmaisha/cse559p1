@@ -7,7 +7,7 @@ import multiprocessing as mp
 import os
 import sys
 
-from config import DATA
+from config import DATA, PROJECT_ROOT
 from gnn.checkpoint import load_checkpoint
 from gnn.data import load_tables, standardize, get_drug_targets, get_all_training_data
 from gnn.run_gnn import FOLDS_FILE
@@ -171,8 +171,8 @@ def shap_shuffle_test(model_directory, device, drug, targets, genes, n_trials) -
 
 if __name__ == "__main__":
 
-    model_directory = sys.argv[1]
-    results_directory = sys.argv[2]
+    model_directory = PROJECT_ROOT / sys.argv[1]
+    results_directory = PROJECT_ROOT / sys.argv[2]
     num_shuffles = sys.argv[3]
 
     print("Checking all models exist...")
