@@ -5,30 +5,33 @@ import time
 import json
 import multiprocessing as mp
 import os
-import sys
+from pathlib import Path
+import random
 
-from config import DATA, PROJECT_ROOT
+from config import DATA, RESULTS, SEED
 from gnn.checkpoint import load_checkpoint
-from gnn.data import load_tables, standardize, get_drug_targets, get_all_training_data
-from gnn.run_gnn import FOLDS_FILE
+from gnn.data import load_tables, get_drug_rows, standardize, get_drug_targets, get_all_training_data
+from gnn.run_gnn import FOLDS_FILE, GNN_MODEL_DIRECTORY
 from gnn.train import fit
 from gnn.metrics import precision_recall_f
 
 from .gene_gradient_explainer import GeneGradientExplainer
-from .run_shap import K_VALUES, check_all_models_exist
+from .run_shap import K_VALUES, TARGET_PREDICTIONS, check_all_models_exist
 
 
 def reset_weights(m):
     if hasattr(m, 'reset_parameters'):
         m.reset_parameters()
 
-def run_shap_on_shuffled_data(target_results_directory, model_directory, num_shuffles):
+def run_shap_on_shuffled_data(target_results_directory, model_directory: Path=GNN_MODEL_DIRECTORY):
 
     # Get the list of genes
     expr = pd.read_csv(DATA / "cell_lines" / "CellLinesLandmarkGenes.csv", index_col=0)
     genes = expr.columns.to_list()
     genes = [gene.split()[0].strip() for gene in genes]
 
+    # Get the drug targets
+    num_shuffles = 45
     drug_targets_df = get_drug_targets()
     cols = [
         'Drug_ID',
@@ -43,6 +46,8 @@ def run_shap_on_shuffled_data(target_results_directory, model_directory, num_shu
     results = pd.DataFrame(columns=cols)
 
     drugs = [(row.DRUG_ID, row.MAPPED_TARGET)for row in drug_targets_df.itertuples()]
+    random.seed(SEED)
+    drugs = random.sample(drugs, 20)[:12]
 
     num_gpus = torch.cuda.device_count()
     print(f"Found {num_gpus} gpus available")
@@ -62,12 +67,13 @@ def run_shap_on_shuffled_data(target_results_directory, model_directory, num_shu
         entries.extend(worker_entries)
         rankings.update(worker_rankings)
 
-    os.makedirs(target_results_directory, exist_ok=True)
-    pd.DataFrame(entries).to_csv(target_results_directory / "shuffled_target_predictions.csv",index=False)
-    with open(target_results_directory / "shuffled_target_rankings.json", "w") as f:
+    folder_path = TARGET_PREDICTIONS / target_results_directory
+    os.makedirs(folder_path, exist_ok=True)
+    pd.DataFrame(entries).to_csv(folder_path / "shuffled_target_predictions.csv",index=False)
+    with open(folder_path / "shuffled_target_rankings.json", "w") as f:
         json.dump(rankings, f, indent=4)
 
-    print("Saved Shuffled SHAP statistics and rankings to ", target_results_directory)
+    print("Saved Shuffled SHAP statistics and rankings to ", folder_path)
 
 def drug_worker(gpu_id, drugs, model_directory, genes, num_shuffles):
     """ Multiprocess drug worker for processing multiple drugs at once
@@ -132,7 +138,6 @@ def shap_shuffle_test(model_directory, device, drug, targets, genes, n_trials) -
     returns: an array of length n_trials where each element is itself the the number of top-k hits for every cell line, for each k
     in K_VALUES. Thus the shape of the return value is (n_trials, n_samples, len(K_VALUES))
     """
-    device = ("cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "cpu")
 
     res = []
     expr, responses, folds = load_tables(DATA, FOLDS_FILE)
@@ -169,20 +174,54 @@ def shap_shuffle_test(model_directory, device, drug, targets, genes, n_trials) -
     res = np.stack(res, axis=0)
     return res, ranked_genes, len(X)
 
+
+def calculate_enrichment(results_directory):
+
+    real_shap_df = pd.read_csv(results_directory / "target_predictions.csv")
+    shuffled_shap_df = pd.read_csv(results_directory / "shuffled_target_predictions.csv")
+
+    # Assumes real and shuffled have the same shape and ordering
+    assert len(real_shap_df) == len(shuffled_shap_df)
+    assert real_shap_df['Drug_ID'].equals(shuffled_shap_df['Drug_ID'])
+
+    entries = []
+    for (_, real), (_, shuffled) in zip(real_shap_df.iterrows(),shuffled_shap_df.iterrows()):
+        num_shuffles = int(shuffled['Num_Shuffles'])
+        entries.append(
+            {
+                'Drug_ID': real['Drug_ID'],
+                'Num_Targets': real['Num_Targets'],
+                'Num_shuffles': num_shuffles,
+                **{
+                    f'Mean_Top_{k}_Hits': real[f'Mean_Top_{k}_Hits']
+                    for k in K_VALUES
+                },
+                **{
+                    f'Mean_Top_{k}_Hits_Across_{num_shuffles}_Shuffles': shuffled[f'Mean_Top_{k}_Hits_Across_{num_shuffles}_Shuffles']
+                    for k in K_VALUES
+                },
+                **{
+                    f'Enrichment@{k}': (
+                        real[f'Mean_Top_{k}_Hits'] / shuffled[f'Mean_Top_{k}_Hits_Across_{num_shuffles}_Shuffles']
+                        if shuffled[f'Mean_Top_{k}_Hits_Across_{num_shuffles}_Shuffles'] != 0 else (float('inf')
+                                                                                                    if real[f'Mean_Top_{k}_Hits'] > 0 else 0.0)
+                    )
+                    for k in K_VALUES
+                },
+            }
+        )
+
+    results = pd.DataFrame(entries)
+    results.to_csv(results_directory / "enrichment_values.csv",index=False)
+
+
 if __name__ == "__main__":
-
-    model_directory = PROJECT_ROOT / sys.argv[1]
-    results_directory = PROJECT_ROOT / sys.argv[2]
-    num_shuffles = sys.argv[3]
-
-    print("Checking all models exist...")
-    check_all_models_exist(model_directory)
-    print("Check complete. All models found")
-
+    check_all_models_exist(GNN_MODEL_DIRECTORY)
     start = time.perf_counter()
-    shap_shuffle_test(results_directory, model_directory, num_shuffles)
+    res_subdirectory = "gnn"
+    run_shap_on_shuffled_data(TARGET_PREDICTIONS / res_subdirectory)
     end = time.perf_counter()
-
     print(f"Elapsed time: {end - start:.4f} seconds")
+    #calculate_enrichment(TARGET_PREDICTIONS / "gnn")
 
 
