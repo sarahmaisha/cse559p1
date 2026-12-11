@@ -3,9 +3,12 @@ import pandas as pd
 import numpy as np
 from collections import defaultdict
 
-from config import PROJECT_ROOT, DATA, SEED, FOLDS_FILE, RESULTS
+from config import  DATA, SEED, FOLDS_FILE, RESULTS
 from ..gnn.data import get_drug_targets, load_tables, get_all_training_data
 
+"""
+Contains some functions for analysing SHAP results
+"""
 
 def precision_recall_f(true_positve, false_positve, false_negative):
     """Given TP, FP, FN, returns precision score, recall score, and F-score in that order
@@ -117,6 +120,46 @@ def top_k_analysis_closely_related_genes(rankings, interactions_scores, k_values
     pd.DataFrame(entries).to_csv("target_predictions_with_related_genes.csv",index=False)
 
 
+def calculate_enrichment(results_directory, k_values):
+
+    real_shap_df = pd.read_csv(results_directory / "target_predictions.csv")
+    shuffled_shap_df = pd.read_csv(results_directory / "shuffled_target_predictions.csv")
+
+    # Assumes real and shuffled have the same shape and ordering
+    assert len(real_shap_df) == len(shuffled_shap_df)
+    assert real_shap_df['Drug_ID'].equals(shuffled_shap_df['Drug_ID'])
+
+    entries = []
+    for (_, real), (_, shuffled) in zip(real_shap_df.iterrows(),shuffled_shap_df.iterrows()):
+        num_shuffles = int(shuffled['Num_Shuffles'])
+        entries.append(
+            {
+                'Drug_ID': real['Drug_ID'],
+                'Num_Targets': real['Num_Targets'],
+                'Num_shuffles': num_shuffles,
+                **{
+                    f'Mean_Top_{k}_Hits': real[f'Mean_Top_{k}_Hits']
+                    for k in k_values
+                },
+                **{
+                    f'Mean_Top_{k}_Hits_Across_{num_shuffles}_Shuffles': shuffled[f'Mean_Top_{k}_Hits_Across_{num_shuffles}_Shuffles']
+                    for k in k_values
+                },
+                **{
+                    f'Enrichment@{k}': (
+                        real[f'Mean_Top_{k}_Hits'] / shuffled[f'Mean_Top_{k}_Hits_Across_{num_shuffles}_Shuffles']
+                        if shuffled[f'Mean_Top_{k}_Hits_Across_{num_shuffles}_Shuffles'] != 0 else (float('inf')
+                                                                                                    if real[f'Mean_Top_{k}_Hits'] > 0 else 0.0)
+                    )
+                    for k in k_values
+                },
+            }
+        )
+
+    results = pd.DataFrame(entries)
+    results.to_csv(results_directory / "enrichment_values.csv",index=False)
+
+
 # Helper func
 def make_one_dict(res_path):
     with open(res_path, "r") as f:
@@ -128,10 +171,4 @@ def make_one_dict(res_path):
     with open(res_path, "w") as f:
         json.dump(r, f, indent=4)
 
-with open("gnn_target_rankings.json", "r") as f:
-    rankings = json.load(f)
 
-with open("interaction_edges.json", "r") as f:
-    interaction_edges = json.load(f)
-
-top_k_analysis_closely_related_genes(rankings,interaction_edges,[10,25,50], 800)
