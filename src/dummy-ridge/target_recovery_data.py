@@ -1,0 +1,36 @@
+import sys
+from pathlib import Path
+from math import comb 
+import pandas as pd
+
+# target recovery summary that will show the actual hit rate for top 10,25,50 vs. what the expected value would be
+out=Path("data/results/metrics")
+def recovery_summary(path):
+    recov=pd.read_csv(path)
+    exp=Path("data/curated_data/cell_lines/CellLinesLandmarkGenes.csv")
+
+    recov=recov[recov["target_in_expression"]]
+
+    # gene names
+    genes=set(pd.read_csv(exp,index_col=0,nrows=0).columns.str.split(" (",regex=False).str[0])
+    n=len(genes)
+
+    # number of target genes for each drug that are in panel
+    num_targ=recov["targets"].str.split("/").apply(lambda t: sum(g in set(genes) for g in t))
+
+    rows=[]
+    for top in (10,25,50):
+        hits=recov[f"hit@{top}"].sum()
+        # chance random ranking hits a target
+        # 1 - none of the targets in top k to get at least 1, average over all drugs
+        chance=(1-num_targ.apply(lambda x: comb(n-x,top)/comb(n,top))).mean()
+        rows.append({"top_k":top,"n_drugs":len(recov),"hits":hits, "hit_rate":round(hits/len(recov),3), "chance_rate":round(chance,3)})
+    return pd.DataFrame(rows)
+
+def main():
+    path=Path(sys.argv[1])
+    out.mkdir(parents=True,exist_ok=True)
+    recovery_summary(path).to_csv(out/f"{path.stem}_summary.csv")
+if __name__=="__main__":
+    main()
+        
