@@ -77,6 +77,8 @@ def run_shap_on_shuffled_data(results_directory, model_directory, num_shuffles):
 def drug_worker(gpu_id, drugs, model_directory, genes, num_shuffles):
     """ Multiprocess drug worker for processing multiple drugs at once
     """
+    expr, responses, folds = load_tables(DATA, FOLDS_FILE)
+
     torch.cuda.set_device(gpu_id)
     device = f"cuda:{gpu_id}"
 
@@ -85,7 +87,7 @@ def drug_worker(gpu_id, drugs, model_directory, genes, num_shuffles):
     for drug_id, mapped_targets in drugs:
         drug_targets = [t.split()[0].strip() for t in mapped_targets.split(",") if t.strip()]
 
-        all_hits, ranking, num_cell_lines = shap_shuffle_test(model_directory, device, drug_id, drug_targets, genes, num_shuffles)
+        all_hits, ranking, num_cell_lines = shap_shuffle_test(model_directory, device, drug_id, drug_targets, genes, num_shuffles, expr, responses, folds)
 
         all_scores = [[precision_recall_f(num_hits,k - num_hits, len(drug_targets) - num_hits) for k, num_hits in zip(K_VALUES, shuffle)] for shuffle in all_hits]
 
@@ -124,7 +126,7 @@ def drug_worker(gpu_id, drugs, model_directory, genes, num_shuffles):
 
     return entries, rankings
 
-def shap_shuffle_test(model_directory, device, drug, targets, genes, n_trials) -> np.array:
+def shap_shuffle_test(model_directory, device, drug, targets, genes, n_trials, expr, responses, folds) -> np.array:
     """
     For a given drug, retrain a model (with fixed hyperparams) on shuffled ln_IC50 responses and
     recalculate shap values. Counts how many times the target gene(s) appears in top-k
@@ -138,7 +140,6 @@ def shap_shuffle_test(model_directory, device, drug, targets, genes, n_trials) -
     in K_VALUES. Thus the shape of the return value is (n_trials, n_samples, len(K_VALUES))
     """
     res = []
-    expr, responses, folds = load_tables(DATA, FOLDS_FILE)
     X, y = get_all_training_data(drug, expr, responses, folds)
     X = X.to(device)
     y = y.to(device)
