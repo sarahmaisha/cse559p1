@@ -25,6 +25,8 @@ def run_drug(X,y,folds):
     results=[]
     # for ridge
     coefs=[]
+    # show raw predictions
+    predictions=[]
     # to match up train and test set with other models
     for i,(train,tests) in enumerate(PredefinedSplit(test_fold=folds).split()):
         models=build_models()
@@ -40,25 +42,30 @@ def run_drug(X,y,folds):
             spearman=spearmanr(y_tests,preds)[0]
             # results holds metrics
             results.append({"model":name, "fold":i, "rmse":rmse,"r2":r2,"spearman":spearman })
+            predictions.append(pd.DataFrame({"model":name, "cell_line":X_tests.index, "fold":i, "y_true":y_tests.to_numpy(), "y_preds":preds}))
             # coefs keeps all ridge data
             if name=="ridge":
                 coefs.append({"fold":i, "alpha":model[-1].alpha_,"weights":pd.Series(model[-1].coef_,index=X.columns), "bias": model[-1].intercept_})
-    return results,coefs
+    return results,coefs,predictions
             
 # all drugs are tested 
 def all_drugs(data):
     results=[]
     coefs=[]
+    predictions=[]
     for drug, (X,y,folds) in data.items():
-        drugresults,drugcoefs=run_drug(X,y,folds)
+        drugresults,drugcoefs,drugpredictions=run_drug(X,y,folds)
         for row in drugresults:
             row["drug"]=drug
         for rows in drugcoefs:
             rows["drug"]=drug
+        for rowing in drugpredictions:
+            rowing["drug"]=drug
         results.extend(drugresults)
         coefs.extend(drugcoefs)
+        predictions.extend(drugpredictions)
 
-    return results,coefs
+    return results,coefs,predictions
 
 
 def rank_genes(drugcoefs):
@@ -113,10 +120,16 @@ def main():
 
     target=load_targets()
     data={d:data[d]for d in target}
-    results,coefs=all_drugs(data)
+    results,coefs,predictions=all_drugs(data)
     # rq1
     results_df=pd.DataFrame(results)
     results_df.to_csv("data/results/baseline_all.csv",index=False)
+
+    # save predictions for each model
+    preds_df=pd.concat(predictions)
+    for name in ["dummy","ridge"]:
+        preds_df[preds_df["model"]==name].to_csv(f"data/results/baseline_{name}_predictions.csv",index=False)
+
     # rq2
     # gene names in expression
     genes=set(next(iter(data.values()))[0].columns)
