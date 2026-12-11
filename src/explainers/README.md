@@ -13,7 +13,8 @@ Run all scripts from `src`. To get the SHAP gene rankings, run
 python -m explainers.run_shap <path/to/pretrained/models> <path/to/write/results>
 ```
 
-The script will produce both rankings and statistics in the results folder.
+The script will produce both rankings and statistics in the results folder. Your paths should be relative to the project root. For example,
+if your model path is `results/my_models`, the script will look in `cse559/results/my_models`.
 
 **IMPORTANT**: The script will attempt to load checkpoints from model files that look like `<drug_id>_all_data.pt`. If you're files
 do not look like this, you'll need to edit the source code on line ~138.
