@@ -36,10 +36,10 @@ cse559p1/
 ├── src/
 │   ├── mlp/               # Multilayer perceptron
 │   └── gnn/               # Graph neural network
+│   └── dummy-ridge/       # Dummy and Ridge baselines
 ├── mamba_env/             # SOL environment setup
 ├── data/                  # Fold assignments and input data
 ├── results/               # Model predictions and metrics
-├── basic_regressor.py     # Dummy and Ridge baselines
 ├── pyproject.toml         # Project dependencies
 └── README.md
 ```
@@ -50,7 +50,7 @@ Each model has its own implementation or detailed README instructions.
 
 ### Dummy and Ridge Regression (basic_regressor.py):
 
-See the baseline implementation in the repository for training and evaluation. The baseline models use the same five-fold assignments as the deep learning models.
+See [Dummy/Ridge README](src/dummy-ridge/README.md) for dummy/ridge regression model implementation.
 
 ### MLP (src/mlp):
 

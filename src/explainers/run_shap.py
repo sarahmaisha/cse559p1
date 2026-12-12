@@ -4,14 +4,14 @@ import os
 import torch
 import multiprocessing as mp
 import json
-from pathlib import Path
+import sys
 import time
 import traceback
 
-from config import DATA, RESULTS
+from config import DATA, RESULTS, PROJECT_ROOT
 from gnn.checkpoint import load_checkpoint
-from gnn.data import prepare_fold, load_tables, get_drug_rows, prepare_fold, standardize, get_drug_targets, get_all_training_data
-from gnn.run_gnn import FOLDS_FILE, GNN_MODEL_DIRECTORY
+from gnn.data import load_tables, standardize, get_drug_targets, get_all_training_data
+from gnn.run_gnn import FOLDS_FILE
 from gnn.metrics import precision_recall_f
 
 from .gene_gradient_explainer import GeneGradientExplainer
@@ -20,7 +20,7 @@ TARGET_PREDICTIONS = RESULTS / "target_predictions"
 
 K_VALUES = [10,25,50,100,200]
 
-def run_shap(target_results_subdirectory, model_directory: Path=GNN_MODEL_DIRECTORY):
+def run_shap(target_results_directory, model_directory):
     """
     For each drug-model pair with targets, calculate the average number of putative target hits across
     all cell lines as well as mean precision, recall, and f-score
@@ -37,7 +37,7 @@ def run_shap(target_results_subdirectory, model_directory: Path=GNN_MODEL_DIRECT
         'Drug_ID',
         'Num_Targets',
         'Num_Cell_Lines',
-        *(f"Top_{k}_Hits" for k in K_VALUES),S
+        *(f"Top_{k}_Hits" for k in K_VALUES),
         *(metric for k in K_VALUES for metric in (f'Precision@{k}', f'Recall@{k}', f'F_score@{k}'))
     ]
     results = pd.DataFrame(columns=cols)
@@ -66,14 +66,13 @@ def run_shap(target_results_subdirectory, model_directory: Path=GNN_MODEL_DIRECT
         entries.extend(worker_entries)
         rankings.update(worker_rankings)
 
-    folder_path = TARGET_PREDICTIONS / target_results_subdirectory
-    os.makedirs(folder_path, exist_ok=True)
+    os.makedirs(target_results_directory, exist_ok=True)
 
-    pd.DataFrame(entries).to_csv(folder_path / "target_predictions.csv",index=False)
-    with open(folder_path / "target_rankings.json", "w") as f:
+    pd.DataFrame(entries).to_csv(target_results_directory / "target_predictions.csv",index=False)
+    with open(target_results_directory / "target_rankings.json", "w") as f:
         json.dump(rankings, f, indent=4)
 
-    print("Saved SHAP statistics and rankings to ", folder_path)
+    print("Saved SHAP statistics and rankings to ", target_results_directory)
 
 def drug_worker(gpu_id, drugs, model_directory, genes):
     """ Multiprocess drug worker for processing multiple drugs at once
@@ -160,16 +159,18 @@ def check_all_models_exist(model_directory):
         load_checkpoint(model_directory / f"{drug[0]}_all_data.pt")
 
 if __name__ == "__main__":
+
+    model_directory = PROJECT_ROOT / sys.argv[1]
+    results_directory = PROJECT_ROOT / sys.argv[2]
+
     print("Checking all models exist...")
-    check_all_models_exist(GNN_MODEL_DIRECTORY)
+    check_all_models_exist(model_directory)
     print("Check complete. All models found")
 
     start = time.perf_counter()
-
-    results_subdirectory = "gnn"
-    run_shap(results_subdirectory)
-
+    run_shap(results_directory, model_directory)
     end = time.perf_counter()
+
     print(f"Elapsed time: {end - start:.4f} seconds")
 
 

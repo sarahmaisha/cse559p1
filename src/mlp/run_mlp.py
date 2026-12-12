@@ -1,6 +1,8 @@
 import argparse
 from pathlib import Path
 
+import joblib
+import numpy as np
 import pandas as pd
 import torch
 from sklearn.model_selection import train_test_split
@@ -44,6 +46,7 @@ def run_mlp(drug_id, data_dir, folds_file, results_dir):
 
     predictions = []
     histories = []
+    best_epochs = []
 
     # five outer folds
     for fold in range(5):
@@ -64,6 +67,7 @@ def run_mlp(drug_id, data_dir, folds_file, results_dir):
         set_seed(fold_seed)
         validation_model = MLP(input_dim=X.shape[1])
         validation_model, history, best_epoch = fit(validation_model, X_inner_scaled, y_inner, X_val=X_val_scaled, y_val=y_val, epochs=MAX_EPOCHS, patience=PATIENCE, seed=fold_seed)
+        best_epochs.append(best_epoch)
         print("Best epoch:", best_epoch)
 
         # normalized separately for the outer training set
@@ -101,6 +105,48 @@ def run_mlp(drug_id, data_dir, folds_file, results_dir):
     # save the out of fold predictions
     predictions_df = pd.DataFrame(predictions)
 
+
+    # Add a final model using all available cell lines for this drug
+    full_epochs = int(np.median(best_epochs))
+
+    print(f"\nTraining full-data model for drug {drug_id}")
+    print(f"Using {len(y)} cell lines for {full_epochs} epochs")
+
+    X_full_scaled, _, full_scaler = normalize_data(X, X)
+
+    # initialize a new model and train on all cell lines.
+    set_seed(SEED)
+    full_model = MLP(input_dim=X.shape[1])
+
+    full_model, _, _ = fit(
+        full_model,
+        X_full_scaled,
+        y,
+        epochs=full_epochs,
+        seed=SEED
+    )
+
+    # save the trained model params
+    torch.save(
+        full_model.state_dict(),
+        output_dir / "model_full.pt"
+    )
+
+    joblib.dump(
+        full_scaler,
+        output_dir / "scaler_full.joblib"
+    )
+
+    # training data for reproducibility.
+    pd.DataFrame([{
+        "drug": drug_id,
+        "n_cells": len(y),
+        "epochs": full_epochs,
+        "seed": SEED
+    }]).to_csv(
+        output_dir / "full_model_info.csv",
+        index=False
+    )
     
     assert len(predictions_df) == len(y)
     assert predictions_df["cell_line"].is_unique      # each cell line should be predicted once
