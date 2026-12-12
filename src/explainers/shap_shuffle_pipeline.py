@@ -30,7 +30,8 @@ def run_shap_on_shuffled_data(target_results_directory, model_directory: Path=GN
     genes = [gene.split()[0].strip() for gene in genes]
 
     # Get the drug targets
-    num_shuffles = 1
+    # 80 shuffles per drug (25 drugs x 80 shuffles)
+    num_shuffles = 80
     drug_targets_df = get_drug_targets()
     cols = [
         'Drug_ID',
@@ -44,7 +45,10 @@ def run_shap_on_shuffled_data(target_results_directory, model_directory: Path=GN
         ]
     results = pd.DataFrame(columns=cols)
 
-    drugs = [(row.DRUG_ID, row.MAPPED_TARGET)for row in drug_targets_df.itertuples()][:2]
+    # only the 25 drugs picked for the shuffle test
+    shuffle_drugs = set(pd.read_csv(RESULTS / "analysis" / "shuffle_drugs.csv")["drug"])
+    drugs = [(row.DRUG_ID, row.MAPPED_TARGET) for row in drug_targets_df.itertuples() if row.DRUG_ID in shuffle_drugs]
+    print(f"Shuffle test on {len(drugs)} drugs x {num_shuffles} shuffles")
 
     num_gpus = torch.cuda.device_count()
     print(f"Found {num_gpus} gpus available")
@@ -150,6 +154,8 @@ def shap_shuffle_test(model_directory, device, drug, targets, genes, n_trials) -
     X, _, _, _ = standardize(X, X)
     y_original = y.clone()
     target_set = set(targets)
+    # bug fix: one ranked gene list per shuffle (before, only the last shuffle's list was kept)
+    all_rankings = []
 
     for i in range(n_trials):
         g = torch.Generator(device=y_original.device)
@@ -166,11 +172,13 @@ def shap_shuffle_test(model_directory, device, drug, targets, genes, n_trials) -
         gene_explainer = GeneGradientExplainer(retrained_model, X)
         ranking = gene_explainer.get_ranking(X)
         ranked_genes = [genes[idx] for idx in ranking]
+        all_rankings.append(ranked_genes)
         hits_array = [sum(gene in target_set for gene in ranked_genes[:k]) for k in K_VALUES]
         res.append(hits_array)
 
     res = np.stack(res, axis=0)
-    return res, ranked_genes, len(X)
+    # all_rankings: list of n_trials gene lists
+    return res, all_rankings, len(X)
 
 
 def calculate_enrichment(results_directory):

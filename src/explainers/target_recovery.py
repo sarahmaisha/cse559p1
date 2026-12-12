@@ -29,7 +29,7 @@ def real_ranks(genes, drugs, drug_genes):
             loaded = load_ranking(method, drug, genes)
             if loaded is None:
                 continue
-            scores, variants = loaded               
+            scores, variants = loaded
             exact, related = best_ranks(scores, genes, drug_genes, drug)
             for f in range(N_FOLDS):
                 for v, variant in enumerate(variants):
@@ -58,9 +58,9 @@ def pooled_null(null_by_drug, drugs, v, k, real_rate, which):
     have = [d for d in drugs if d in null_by_drug]
     if not have:
         return np.nan, np.nan, 0, 0
-    S = min(null_by_drug[d][which].shape[0] for d in have)    
+    S = min(null_by_drug[d][which].shape[0] for d in have)
     hits = np.stack([null_by_drug[d][which][:S, v] <= k for d in have])
-    rate_per_shuffle = hits.mean(axis=0)                      
+    rate_per_shuffle = hits.mean(axis=0)
     p = (1 + np.sum(rate_per_shuffle >= real_rate)) / (1 + S)
     return rate_per_shuffle.mean(), p, len(have), S
 

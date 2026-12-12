@@ -6,4 +6,15 @@ env
 *tar.gz
 curated_data/
 
+# local data and outputst
+results/
+data/final/
+data/raw/
+data/fake/
+data/real_*/
+
+# python / mac clutter
+__pycache__/
+.DS_Store
+
 
