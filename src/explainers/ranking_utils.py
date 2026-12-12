@@ -15,21 +15,28 @@ File formats - placed in results/ folder:
       exact, related : (S, V)          best rank of any target / any related gene
       folds          : (S,)
 
+  data/final/<method>_target_rankings.json   the team's SHAP rankings (used if there is no npz)
+      {drug_id: [genes, most important first]}  one ranking per drug from the all-data model;
+                                                  it is repeated for every fold
+
 """
 import json
 
 import numpy as np
 import pandas as pd
 
-from config import RESULTS
+from config import RESULTS, PROJECT_ROOT
 
 # file names
 ANALYSIS = RESULTS / "analysis"
 RANKINGS = RESULTS / "rankings"
 NULL_RANKINGS = RESULTS / "null_rankings"
 NULL_RANKS = RESULTS / "null_ranks"
+JSON_RANKINGS = PROJECT_ROOT / "data" / "final"
 
 N_FOLDS = 5
+
+_json_cache = {}
 
 
 def load_setup():
@@ -68,11 +75,31 @@ def best_ranks(scores, genes, drug_genes, drug):
     r = gene_index(genes, drug_genes[drug]["related"])
     return best_rank(scores, t), best_rank(scores, r)
 
-# Real rankings as (5, V, G) plus variant labels
+# {drug: ordered gene list} from data/final/<method>_target_rankings.json, or {} if there is no file
+def load_json_rankings(method):
+    if method not in _json_cache:
+        path = JSON_RANKINGS / f"{method}_target_rankings.json"
+        rankings = json.load(open(path)) if path.exists() else {}
+        _json_cache[method] = {int(d): [str(g).split()[0] for g in order] for d, order in rankings.items()}
+    return _json_cache[method]
+
+# Turn an ordered gene list into scores aligned to the panel: 1 for the top gene, falling to 1/G for the last
+def scores_from_order(order, genes):
+    if sorted(order) != sorted(genes):
+        raise ValueError("ranking genes differ from the panel genes")
+    pos = {g: i for i, g in enumerate(order)}
+    return np.array([1 - pos[g] / len(genes) for g in genes])
+
+# Real rankings as (5, V, G) plus variant labels.
+# Uses the per-fold npz if there is one, otherwise the JSON ranking repeated for every fold.
 def load_ranking(method, drug, genes):
     path = RANKINGS / method / f"{drug}.npz"
     if not path.exists():
-        return None
+        order = load_json_rankings(method).get(drug)
+        if order is None:
+            return None
+        scores = np.tile(scores_from_order(order, genes), (N_FOLDS, 1))
+        return scores[:, None, :], ["-"]
     f = np.load(path)
     scores = align(f["scores"], f["genes"], genes)
     if scores.ndim == 2:                       # ridge / SHAP: one ranking per fold
